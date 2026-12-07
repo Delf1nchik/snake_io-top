@@ -18,7 +18,7 @@ module Game
               previous_state["status"] = "abandoned" if previous_state["status"] == "running"
               true
             end
-            raise Store::UnavailableError, "Не удалось завершить предыдущую комнату" unless marked
+            raise Store::UnavailableError, "Не удалось завершить предыдущую комнату" unless marked == true
 
             previous_room = detach(previous_id)
           end

@@ -39,7 +39,13 @@ module Backend
     config.i18n.default_locale = :ru
     config.i18n.available_locales = %i[ru en]
     config.i18n.fallbacks = [:en]
-    config.active_job.queue_adapter = :sidekiq
+    config.active_job.queue_adapter = if Rails.env.development?
+      ENV.fetch("ACTIVE_JOB_QUEUE_ADAPTER", "async").to_sym
+    elsif Rails.env.test?
+      :test
+    else
+      ENV.fetch("ACTIVE_JOB_QUEUE_ADAPTER", "sidekiq").to_sym
+    end
 
     # Only loads a smaller set of middleware suitable for API only apps.
     # Middleware like session, flash, cookies can be added back manually.

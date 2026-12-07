@@ -1,6 +1,6 @@
 # Snake.io API
 
-Rails API использует PostgreSQL для аккаунтов и результатов матчей, Redis для состояния комнат и Sidekiq для фонового сохранения завершённых игр.
+Rails API использует PostgreSQL для аккаунтов и результатов матчей. В development состояние комнат хранится в памяти процесса, а фоновые задачи выполняются async-очередью Rails; Redis и Sidekiq для локального запуска не нужны. В production по умолчанию используются Redis и Sidekiq.
 
 ## Запуск
 
@@ -10,7 +10,7 @@ Rails API использует PostgreSQL для аккаунтов и резу�
 .\scripts\postgres.ps1 start
 ```
 
-Затем поднимите Redis на `localhost:6379`, в каталоге `backend` выполните:
+В каталоге `backend` выполните:
 
 ```powershell
 bundle install
@@ -19,15 +19,9 @@ bin/rails db:seed
 bin/rails server
 ```
 
-В отдельном окне из `backend` запустите обработчик:
-
-```powershell
-bundle exec sidekiq
-```
-
 Тесты моделей, игрового цикла и API запускаются командой `bin/rails test` из каталога `backend`.
 
-`REDIS_URL` задаёт Redis для очереди Sidekiq (по умолчанию база `0`), а `GAME_REDIS_URL` — Redis для игровых комнат (по умолчанию база `1`). PostgreSQL настраивается через `config/database.yml`; production использует `SNAKE_DB_USERNAME` и `SNAKE_DB_PASSWORD`.
+Чтобы явно включить Redis и Sidekiq в development, задайте `GAME_STORE_ADAPTER=redis` и `ACTIVE_JOB_QUEUE_ADAPTER=sidekiq`. `REDIS_URL` задаёт Redis для очереди, а `GAME_REDIS_URL` — Redis для игровых комнат. PostgreSQL настраивается через `config/database.yml`; production использует `SNAKE_DB_USERNAME` и `SNAKE_DB_PASSWORD`.
 
 ## Структура
 

@@ -87,7 +87,11 @@ module Game
         { finished: state["status"] != "running" }
       end
 
-      result.nil? || result.fetch(:finished)
+      # Конкурирующий ввод может кратковременно занять Redis-lock; в таком случае
+      # пропускаем тик, но не завершаем всю игровую комнату.
+      return false if result == :busy
+
+      result.nil? || result == :missing || result == :lease_lost || result.fetch(:finished)
     end
   end
 end

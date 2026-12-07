@@ -15,6 +15,7 @@ export function GamePage() {
   const [session, setSession] = useState<GameSession | null>(null)
   const [startError, setStartError] = useState<string | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
+  const [pollError, setPollError] = useState<string | null>(null)
   const startRequested = useRef(false)
   const latestInput = useRef<{ angle: number; boost: boolean } | null>(null)
   const inputInFlight = useRef(false)
@@ -42,12 +43,9 @@ export function GamePage() {
   const gameQuery = useQuery({
     queryKey: ['game', session?.room_id],
     queryFn: fetchGameState,
-    enabled: Boolean(session),
+    enabled: false,
     initialData: session ?? undefined,
-    staleTime: 0,
-    refetchInterval: session ? 100 : false,
-    refetchOnWindowFocus: false,
-    retry: false,
+    staleTime: Infinity,
   })
   const gameSession = gameQuery.data ?? session
   const snapshot = gameSession?.state
@@ -60,6 +58,51 @@ export function GamePage() {
   useEffect(() => {
     if (isDead) void queryClient.invalidateQueries({ queryKey: ['profile', token] })
   }, [isDead, queryClient, token])
+
+  useEffect(() => {
+    const roomId = session?.room_id
+    if (!roomId || isDead) return
+
+    let stopped = false
+    let timeoutId: number | undefined
+
+    // Следующий опрос запускается сразу после ответа (или через остаток 50 мс),
+    // поэтому задержка HTTP больше не прибавляется к интервалу TanStack Query.
+    const poll = async () => {
+      const requestStartedAt = performance.now()
+      try {
+        const nextSession = await fetchGameState()
+        if (stopped) return
+
+        queryClient.setQueryData(['game', roomId], nextSession)
+        setPollError(null)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          stopped = true
+          clearSession()
+          navigate('/login', { replace: true })
+          return
+        }
+
+        if (error instanceof ApiError && error.status < 500 && error.status !== 409) {
+          setPollError(error.message)
+        } else {
+          setPollError('Связь с сервером прервалась, переподключаемся…')
+        }
+      } finally {
+        if (!stopped) {
+          const waitMs = Math.max(0, 50 - (performance.now() - requestStartedAt))
+          timeoutId = window.setTimeout(() => void poll(), waitMs)
+        }
+      }
+    }
+
+    void poll()
+    return () => {
+      stopped = true
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId)
+    }
+  }, [session?.room_id, isDead, queryClient, clearSession, navigate])
 
   const queueInput = useCallback((angle: number, boost: boolean) => {
     latestInput.current = { angle, boost }
@@ -146,9 +189,9 @@ export function GamePage() {
           Веди мышь или палец · удерживай для ускорения · пробел — ускорение
         </div>
 
-        {inputError || (gameQuery.isError && !isDead) ? (
+        {inputError || (pollError && !isDead) ? (
           <p className="pointer-events-none absolute bottom-16 left-1/2 -translate-x-1/2 rounded-lg bg-rose-950/85 px-3 py-2 text-xs text-rose-200">
-            {inputError ?? 'Связь с сервером прервалась, переподключаемся…'}
+            {inputError ?? pollError}
           </p>
         ) : null}
 
