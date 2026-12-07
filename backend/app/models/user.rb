@@ -1,5 +1,6 @@
 class User < ApplicationRecord
   has_secure_password
+  has_many :matches, dependent: :destroy
 
   before_validation :normalize_credentials
 
@@ -23,6 +24,10 @@ class User < ApplicationRecord
   # Все выданные JWT содержат текущую session_version. После инкремента они больше не принимаются.
   def end_session!
     increment!(:session_version)
+  end
+
+  def award_match_xp!(match)
+    update!(xp: xp + match.experience_reward)
   end
 
   private

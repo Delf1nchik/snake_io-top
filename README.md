@@ -1,30 +1,35 @@
 # Snake.io
 
-Сейчас готов блок авторизации: регистрация, вход, профиль и выход.
+Игра начинается с регистрации и авторизации. После входа игрок попадает в главное меню, может открыть профиль и статистику или запустить матч с ботами.
 
-## База
+## Локальный запуск
 
-Локальный PostgreSQL проекта лежит в `.pgdata` (порт `5434`, роль `snake`, пароль `snake_dev`). Системные кластеры на 5432 и 5433 не используются.
+Локальный PostgreSQL проекта хранится в `.pgdata` и слушает порт `5434`. Проект использует роль `snake` с паролем `snake_dev`; системные PostgreSQL на портах `5432` и `5433` не затрагиваются.
 
 ```powershell
 .\scripts\postgres.ps1 start
 ```
 
-## API
+Запустите Redis на `localhost:6379`. По умолчанию игровые комнаты используют базу Redis `1`, а очередь Sidekiq — базу `0`. При необходимости задайте `GAME_REDIS_URL` и `REDIS_URL` отдельно.
+
+В первом окне:
 
 ```powershell
 cd backend
 bundle install
 bin/rails db:prepare
+bin/rails db:seed
 bin/rails server
 ```
 
-- `POST /api/v1/auth/register`
-- `POST /api/v1/auth/login`
-- `DELETE /api/v1/auth/logout`
-- `GET /api/v1/profile`
+Во втором окне обработчик фоновых задач:
 
-## Клиент
+```powershell
+cd backend
+bundle exec sidekiq
+```
+
+В третьем окне запустите клиент:
 
 ```powershell
 cd frontend
@@ -32,4 +37,19 @@ npm install
 npm run dev
 ```
 
-Откройте http://localhost:5173. Токен лежит в `localStorage` (`snake_io_token`), поэтому обновление страницы не сбрасывает вход. Кнопка «Выйти» увеличивает версию сессии на сервере, и старый JWT больше не принимается.
+Откройте http://localhost:5173. JWT хранится в `localStorage` под ключом `snake_io_token`; выход увеличивает версию сессии и отзывает ранее выданный токен.
+
+## API
+
+Защищённые маршруты принимают `Authorization: Bearer <JWT>`.
+
+- `POST /api/v1/auth/register` — регистрация и выдача токена.
+- `POST /api/v1/auth/login` — вход.
+- `DELETE /api/v1/auth/logout` — отзыв текущей сессии.
+- `GET /api/v1/profile` — профиль, сводная статистика и последние матчи.
+- `GET /api/v1/skins` — доступные расцветки.
+- `POST /api/v1/game/start` — новая комната и начальный снапшот.
+- `POST /api/v1/game/input` — угол поворота в радианах и флаг ускорения.
+- `GET /api/v1/game/state` — текущий снапшот.
+
+Игровой сервер симулирует поле 20 раз в секунду. Клиент получает снапшоты HTTP-запросами каждые 100 мс и сглаживает движение через `requestAnimationFrame`; WebSockets не используются. После смерти Sidekiq сохраняет матч и начисляет XP идемпотентной фоновой задачей.

@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { SessionResponse, User } from '../types'
+import type { ProfileResponse, SessionResponse } from '../types'
 
 export type RegisterInput = {
   email: string
@@ -26,5 +26,5 @@ export function logout(token: string) {
 }
 
 export function fetchProfile(token: string) {
-  return apiRequest<{ user: User }>('/profile', { token })
+  return apiRequest<ProfileResponse>('/profile', { token })
 }

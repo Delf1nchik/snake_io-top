@@ -3,13 +3,15 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuthStore } from './store/authStore'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
+import { GamePage } from './pages/GamePage'
+import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 
 export default function App() {
   return (
     <div className="min-h-screen bg-[#10140f] text-lime-50">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(190,242,100,0.12),_transparent_45%)]" />
-      <div className="relative mx-auto flex min-h-screen max-w-5xl flex-col px-4 py-8">
+      <div className="relative mx-auto flex min-h-screen w-full max-w-7xl flex-col px-4 py-6 sm:px-6 sm:py-8">
         <header className="mb-10 flex items-center justify-between">
           <span className="text-sm font-semibold tracking-[0.18em] text-lime-200 uppercase">Snake.io</span>
           <SessionBadge />
@@ -19,12 +21,20 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
             <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
+            <Route path="/game" element={<AuthenticatedOnly><GamePage /></AuthenticatedOnly>} />
+            <Route path="/profile" element={<AuthenticatedOnly><ProfilePage /></AuthenticatedOnly>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
       </div>
     </div>
   )
+}
+
+function AuthenticatedOnly({ children }: { children: ReactNode }) {
+  const user = useAuthStore((state) => state.user)
+  if (!user) return <Navigate to="/login" replace />
+  return children
 }
 
 function SessionBadge() {
