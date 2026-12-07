@@ -1,0 +1,24 @@
+# Локальный кластер проекта: .pgdata в корне репозитория, порт 5434, роль snake.
+# Системные PostgreSQL на 5432/5433 не используем.
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  username: snake
+  password: snake_dev
+  host: 127.0.0.1
+  port: 5434
+
+development:
+  <<: *default
+  database: snake_io_development
+
+test:
+  <<: *default
+  database: snake_io_test
+
+production:
+  <<: *default
+  database: snake_io_production
+  username: <%= ENV.fetch("SNAKE_DB_USERNAME", "snake") %>
+  password: <%= ENV["SNAKE_DB_PASSWORD"] %>

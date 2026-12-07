@@ -1,0 +1,22 @@
+ru:
+  activerecord:
+    errors:
+      models:
+        user:
+          attributes:
+            email:
+              blank: "укажите email"
+              taken: "уже зарегистрирован"
+              invalid: "не похож на email"
+            nickname:
+              blank: "укажите ник"
+              taken: "уже занят"
+              too_short: "от 3 до 20 символов"
+              too_long: "от 3 до 20 символов"
+              invalid: "только латиница, цифры и _"
+            password:
+              blank: "укажите пароль"
+              too_short: "минимум %{count} символов"
+            password_confirmation:
+              blank: "повторите пароль"
+              confirmation: "не совпадает с паролем"
