@@ -40,6 +40,7 @@ export type FoodSnapshot = {
   y: number
   color: string
   value: number
+  kind?: 'normal' | 'death'
 }
 
 export type SnakeSnapshot = {

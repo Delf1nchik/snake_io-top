@@ -4,6 +4,7 @@ import type { GameSnapshot, Point, SnakeSnapshot } from '../types'
 type GameCanvasProps = {
   snapshot: GameSnapshot
   onInput: (angle: number, boost: boolean) => void
+  pollLatencyMs: { current: number }
 }
 
 type SnapshotFrame = {
@@ -17,19 +18,21 @@ type SnapshotFrame = {
   durationMs: number
 }
 
-const SNAPSHOT_INTERVAL_MS = 50
+const SNAPSHOT_INTERVAL_MS = 1000 / 30
 const SHOW_RENDER_METRICS = new URLSearchParams(window.location.search).get('debug') === '1'
 
 type RenderMetrics = {
   windowStartedAt: number
   frames: number
-  snapshots: number
+  responses: number
+  ticks: number
   fps: number
-  snapshotsPerSecond: number
+  responsesPerSecond: number
+  ticksPerSecond: number
   drawMs: number
 }
 
-export function GameCanvas({ snapshot, onInput }: GameCanvasProps) {
+export function GameCanvas({ snapshot, onInput, pollLatencyMs }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const frameRef = useRef<SnapshotFrame | null>(null)
   const metricsRef = useRef<RenderMetrics | null>(null)
@@ -37,17 +40,24 @@ export function GameCanvas({ snapshot, onInput }: GameCanvasProps) {
     metricsRef.current = {
       windowStartedAt: performance.now(),
       frames: 0,
-      snapshots: 0,
+      responses: 0,
+      ticks: 0,
       fps: 0,
-      snapshotsPerSecond: 0,
+      responsesPerSecond: 0,
+      ticksPerSecond: 0,
       drawMs: 0,
     }
   }
+  const lastCountedTick = useRef<number | null>(null)
   const angleRef = useRef(0)
   const boostRef = useRef(false)
 
   useEffect(() => {
-    metricsRef.current!.snapshots += 1
+    metricsRef.current!.responses += 1
+    if (lastCountedTick.current !== snapshot.tick) {
+      metricsRef.current!.ticks += 1
+      lastCountedTick.current = snapshot.tick
+    }
     const previousFrame = frameRef.current
     const now = performance.now()
     if (!previousFrame) {
@@ -135,8 +145,11 @@ export function GameCanvas({ snapshot, onInput }: GameCanvasProps) {
       const to = frame.to
       const oldHead = frame.previousPlayer?.body[0] ?? frame.currentPlayer?.body[0] ?? { x: 0, y: 0 }
       const newHead = frame.currentPlayer?.body[0] ?? oldHead
-      const cameraX = oldHead.x + (newHead.x - oldHead.x) * alpha
-      const cameraY = oldHead.y + (newHead.y - oldHead.y) * alpha
+      const oldAngle = frame.previousPlayer?.angle ?? frame.currentPlayer?.angle ?? 0
+      const newAngle = frame.currentPlayer?.angle ?? oldAngle
+      const headDistance = Math.hypot(newHead.x - oldHead.x, newHead.y - oldHead.y)
+      const cameraX = interpolateHeadCoordinate(oldHead.x, newHead.x, oldAngle, newAngle, alpha, headDistance, true)
+      const cameraY = interpolateHeadCoordinate(oldHead.y, newHead.y, oldAngle, newAngle, alpha, headDistance, false)
       const scale = Math.max(0.42, Math.min(1.05, width / 980, height / 680))
 
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
@@ -150,14 +163,20 @@ export function GameCanvas({ snapshot, onInput }: GameCanvasProps) {
         const x = (food.x - cameraX) * scale + width / 2
         const y = (food.y - cameraY) * scale + height / 2
         if (!isVisible(x, y, width, height, 16)) continue
+        const isDeathDrop = food.kind === 'death'
         context.beginPath()
         context.fillStyle = food.color
-        context.arc(x, y, Math.max(3, 5 * scale), 0, Math.PI * 2)
+        context.arc(x, y, Math.max(3, (isDeathDrop ? 8 : 5) * scale), 0, Math.PI * 2)
         context.fill()
+        if (isDeathDrop) {
+          context.strokeStyle = 'rgba(255, 237, 213, 0.9)'
+          context.lineWidth = Math.max(1.5, 2 * scale)
+          context.stroke()
+        }
       }
 
       for (const snake of to.snakes) {
-        drawSnake(context, snake, frame.previousSnakes.get(snake.id), alpha, cameraX, cameraY, scale, width, height)
+        drawSnake(context, snake, frame.previousSnakes.get(snake.id), alpha, cameraX, cameraY, scale, width, height, now)
       }
 
       if (SHOW_RENDER_METRICS) {
@@ -166,18 +185,20 @@ export function GameCanvas({ snapshot, onInput }: GameCanvasProps) {
         const elapsed = now - metrics.windowStartedAt
         if (elapsed >= 1000) {
           metrics.fps = Math.round((metrics.frames * 1000) / elapsed)
-          metrics.snapshotsPerSecond = Math.round((metrics.snapshots * 1000) / elapsed)
+          metrics.responsesPerSecond = Math.round((metrics.responses * 1000) / elapsed)
+          metrics.ticksPerSecond = Math.round((metrics.ticks * 1000) / elapsed)
           metrics.frames = 0
-          metrics.snapshots = 0
+          metrics.responses = 0
+          metrics.ticks = 0
           metrics.windowStartedAt = now
         }
 
         context.fillStyle = 'rgba(0, 0, 0, 0.72)'
-        context.fillRect(12, height - 42, 330, 30)
+        context.fillRect(12, height - 42, 390, 30)
         context.fillStyle = '#d9f99d'
         context.font = '12px ui-monospace, monospace'
         context.fillText(
-          `RAF ${metrics.fps} fps · Canvas ${metrics.drawMs.toFixed(1)} ms · State ${metrics.snapshotsPerSecond}/s`,
+          `RAF ${metrics.fps} fps · Poll ${metrics.responsesPerSecond}/s · Tick ${metrics.ticksPerSecond}/s · RTT ${pollLatencyMs.current}ms`,
           22,
           height - 23,
         )
@@ -284,23 +305,38 @@ function drawSnake(
   scale: number,
   width: number,
   height: number,
+  now: number,
 ) {
   if (snake.body.length === 0) return
   context.globalAlpha = snake.alive ? 1 : 0.32
 
-  // Координаты сегментов интерполируются прямо в Canvas path без создания массивов точек на каждом кадре.
+  // Точки сегментов интерполируются прямо в Canvas path, а квадратичные кривые скрывают углы
+  // между редкими серверными точками без создания массивов на каждом кадре.
   context.beginPath()
   context.lineCap = 'round'
   context.lineJoin = 'round'
   context.lineWidth = Math.max(9, 25 * scale)
   context.strokeStyle = 'rgba(3, 8, 5, 0.85)'
-  for (let index = 0; index < snake.body.length; index += 1) {
+  const firstPoint = snake.body[0]
+  const oldFirstPoint = previous?.body[0] ?? firstPoint
+  context.moveTo(
+    (oldFirstPoint.x + (firstPoint.x - oldFirstPoint.x) * alpha - cameraX) * scale + width / 2,
+    (oldFirstPoint.y + (firstPoint.y - oldFirstPoint.y) * alpha - cameraY) * scale + height / 2,
+  )
+  for (let index = 1; index < snake.body.length; index += 1) {
     const point = snake.body[index]
     const oldPoint = previous?.body[index] ?? point
     const x = (oldPoint.x + (point.x - oldPoint.x) * alpha - cameraX) * scale + width / 2
     const y = (oldPoint.y + (point.y - oldPoint.y) * alpha - cameraY) * scale + height / 2
-    if (index === 0) context.moveTo(x, y)
-    else context.lineTo(x, y)
+    if (index === snake.body.length - 1) {
+      context.lineTo(x, y)
+    } else {
+      const nextPoint = snake.body[index + 1]
+      const oldNextPoint = previous?.body[index + 1] ?? nextPoint
+      const nextX = (oldNextPoint.x + (nextPoint.x - oldNextPoint.x) * alpha - cameraX) * scale + width / 2
+      const nextY = (oldNextPoint.y + (nextPoint.y - oldNextPoint.y) * alpha - cameraY) * scale + height / 2
+      context.quadraticCurveTo(x, y, (x + nextX) / 2, (y + nextY) / 2)
+    }
   }
   context.stroke()
 
@@ -310,25 +346,99 @@ function drawSnake(
 
   const head = snake.body[0]
   const oldHead = previous?.body[0] ?? head
-  const headX = (oldHead.x + (head.x - oldHead.x) * alpha - cameraX) * scale + width / 2
-  const headY = (oldHead.y + (head.y - oldHead.y) * alpha - cameraY) * scale + height / 2
+  const oldAngle = previous?.angle ?? snake.angle
+  const headDistance = Math.hypot(head.x - oldHead.x, head.y - oldHead.y)
+  const headX = (interpolateHeadCoordinate(oldHead.x, head.x, oldAngle, snake.angle, alpha, headDistance, true) - cameraX) * scale + width / 2
+  const headY = (interpolateHeadCoordinate(oldHead.y, head.y, oldAngle, snake.angle, alpha, headDistance, false) - cameraY) * scale + height / 2
+  const headAngle = interpolateAngle(oldAngle, snake.angle, alpha)
   context.beginPath()
   context.fillStyle = snake.color
   context.arc(headX, headY, Math.max(7, 12 * scale), 0, Math.PI * 2)
   context.fill()
   const eyeOffset = Math.max(3, 5 * scale)
   const eyeRadius = Math.max(1.5, 2.4 * scale)
+  const forwardX = Math.cos(headAngle)
+  const forwardY = Math.sin(headAngle)
+  const sideX = -forwardY
+  const sideY = forwardX
   for (const side of [-1, 1]) {
+    const eyeX = headX + forwardX * eyeOffset + sideX * side * eyeOffset
+    const eyeY = headY + forwardY * eyeOffset + sideY * side * eyeOffset
     context.beginPath()
     context.fillStyle = '#f8fafc'
-    context.arc(headX + eyeOffset, headY + side * eyeOffset, eyeRadius, 0, Math.PI * 2)
+    context.arc(eyeX, eyeY, eyeRadius, 0, Math.PI * 2)
     context.fill()
     context.beginPath()
     context.fillStyle = '#152017'
-    context.arc(headX + eyeOffset + 0.8, headY + side * eyeOffset, Math.max(1, eyeRadius * 0.45), 0, Math.PI * 2)
+    context.arc(eyeX + forwardX * 0.8, eyeY + forwardY * 0.8, Math.max(1, eyeRadius * 0.45), 0, Math.PI * 2)
     context.fill()
   }
+  if (snake.boost) drawBoostEffect(context, headX, headY, headAngle, scale, now)
   context.globalAlpha = 1
+}
+
+function drawBoostEffect(
+  context: CanvasRenderingContext2D,
+  headX: number,
+  headY: number,
+  angle: number,
+  scale: number,
+  now: number,
+) {
+  // Короткие пульсирующие следы за головой показывают ускорение без тяжёлых теней.
+  const pulse = (Math.sin(now / 55) + 1) / 2
+  const forwardX = Math.cos(angle)
+  const forwardY = Math.sin(angle)
+  const sideX = -forwardY
+  const sideY = forwardX
+
+  context.save()
+  context.globalAlpha = 0.48 + pulse * 0.22
+  context.strokeStyle = '#d9f99d'
+  context.lineWidth = Math.max(1.5, 2 * scale)
+  context.lineCap = 'round'
+  for (let streak = -1; streak <= 1; streak += 1) {
+    const offset = streak * 6 * scale
+    context.beginPath()
+    context.moveTo(
+      headX - forwardX * 15 * scale + sideX * offset,
+      headY - forwardY * 15 * scale + sideY * offset,
+    )
+    context.lineTo(
+      headX - forwardX * (25 + pulse * 9) * scale + sideX * offset,
+      headY - forwardY * (25 + pulse * 9) * scale + sideY * offset,
+    )
+    context.stroke()
+  }
+  context.beginPath()
+  context.arc(headX, headY, (14 + pulse * 3) * scale, 0, Math.PI * 2)
+  context.stroke()
+  context.restore()
+}
+
+function interpolateHeadCoordinate(
+  start: number,
+  end: number,
+  startAngle: number,
+  endAngle: number,
+  alpha: number,
+  distance: number,
+  horizontal: boolean,
+) {
+  const t2 = alpha * alpha
+  const t3 = t2 * alpha
+  const startTangent = (horizontal ? Math.cos(startAngle) : Math.sin(startAngle)) * distance
+  const endTangent = (horizontal ? Math.cos(endAngle) : Math.sin(endAngle)) * distance
+  return (2 * t3 - 3 * t2 + 1) * start +
+    (t3 - 2 * t2 + alpha) * startTangent +
+    (-2 * t3 + 3 * t2) * end +
+    (t3 - t2) * endTangent
+}
+
+function interpolateAngle(start: number, end: number, alpha: number) {
+  const tau = Math.PI * 2
+  const difference = ((end - start + Math.PI) % tau + tau) % tau - Math.PI
+  return start + difference * alpha
 }
 
 function isVisible(x: number, y: number, width: number, height: number, margin: number) {

@@ -16,6 +16,11 @@ module Api
           return render json: { error: "Угол должен быть конечным числом" }, status: :unprocessable_entity
         end
 
+        sequence = Integer(params[:sequence], exception: false) if params.key?(:sequence)
+        if params.key?(:sequence) && (!sequence || sequence.negative?)
+          return render json: { error: "Порядковый номер ввода должен быть неотрицательным целым числом" }, status: :unprocessable_entity
+        end
+
         room_id = Game::Store.active_room_id(current_user.id)
         return render json: { error: "Сначала начните игру" }, status: :not_found unless room_id
 
@@ -23,11 +28,14 @@ module Api
         result = Game::Room.apply_input(
           room_id,
           angle: angle,
-          boost: ActiveModel::Type::Boolean.new.cast(params[:boost])
+          boost: ActiveModel::Type::Boolean.new.cast(params[:boost]),
+          sequence: sequence
         )
 
         case result
         when :ok
+          head :no_content
+        when :stale
           head :no_content
         when :finished
           render json: { error: "Матч уже завершён" }, status: :conflict

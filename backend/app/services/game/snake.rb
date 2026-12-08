@@ -2,9 +2,11 @@ module Game
   class Snake
     TAU = Math::PI * 2
     BODY_SPACING = 14.0
-    BASE_SPEED = 4.0
-    BOOST_MULTIPLIER = 1.45
-    MAX_TURN_PER_TICK = 0.12
+    BASE_SPEED = 5.2
+    BOOST_MULTIPLIER = 1.9
+    # При скорости 5.2 и шаге поворота 0.18 радиана радиус дуги около 29 единиц,
+    # поэтому телу радиусом 11 единиц хватает места на плавный поворот.
+    MAX_TURN_PER_TICK = 0.18
     RADIUS = 11.0
     MIN_BOOST_MASS = 24
     BOOST_MASS_DRAIN_INTERVAL = 10
@@ -84,8 +86,8 @@ module Game
         "y" => head.fetch("y") + Math.sin(angle) * distance
       }
 
-      # Голова идёт по заданному углу, а каждый сегмент следует за предыдущим на постоянной дистанции.
-      # Так тело сохраняет плавную форму и предсказуемую длину при поворотах и ускорении.
+      # Сегменты выбираются через равные интервалы длины пути головы. Старые точки тела
+      # задают пройденную траекторию, поэтому поворот не сминает каждый следующий сегмент.
       @body = follow_head(next_head)
 
       if boosting
@@ -107,6 +109,7 @@ module Game
     def kill!(respawn_at_tick: nil)
       @alive = false
       @boost = false
+      @body = []
       @respawn_at_tick = respawn_at_tick
     end
 
@@ -160,25 +163,56 @@ module Game
       previous_body = body
       target_count = self.class.segment_count(mass)
       next_body = [next_head]
+      source_start = next_head
+      source_index = 0
+      travelled = 0.0
+      next_sample_distance = BODY_SPACING
 
       while next_body.length < target_count
-        index = next_body.length
-        previous_leader = previous_body[[index - 1, previous_body.length - 1].min]
-        current_leader = next_body.last
-        dx = previous_leader.fetch("x") - current_leader.fetch("x")
-        dy = previous_leader.fetch("y") - current_leader.fetch("y")
-        length = Math.hypot(dx, dy)
-
-        if length.zero?
-          dx = -Math.cos(angle)
-          dy = -Math.sin(angle)
-          length = 1.0
+        if source_index >= previous_body.length
+          # Если масса только что выросла и старого следа не хватает, достраиваем хвост
+          # в прежнем направлении. За следующие тики новый участок естественно заполнится.
+          last = next_body.last
+          before_last = next_body[-2]
+          dx = last.fetch("x") - before_last.fetch("x")
+          dy = last.fetch("y") - before_last.fetch("y")
+          length = Math.hypot(dx, dy)
+          if length.zero?
+            dx = -Math.cos(angle)
+            dy = -Math.sin(angle)
+            length = 1.0
+          end
+          next_body << {
+            "x" => last.fetch("x") + (dx / length * BODY_SPACING),
+            "y" => last.fetch("y") + (dy / length * BODY_SPACING)
+          }
+          next_sample_distance += BODY_SPACING
+          next
         end
 
-        next_body << {
-          "x" => current_leader.fetch("x") + (dx / length * BODY_SPACING),
-          "y" => current_leader.fetch("y") + (dy / length * BODY_SPACING)
-        }
+        source_end = previous_body[source_index]
+        dx = source_end.fetch("x") - source_start.fetch("x")
+        dy = source_end.fetch("y") - source_start.fetch("y")
+        length = Math.hypot(dx, dy)
+
+        if length < 1e-6
+          source_start = source_end
+          source_index += 1
+          next
+        end
+
+        if travelled + length >= next_sample_distance
+          ratio = (next_sample_distance - travelled) / length
+          next_body << {
+            "x" => source_start.fetch("x") + (dx * ratio),
+            "y" => source_start.fetch("y") + (dy * ratio)
+          }
+          next_sample_distance += BODY_SPACING
+        else
+          travelled += length
+          source_start = source_end
+          source_index += 1
+        end
       end
 
       next_body

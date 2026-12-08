@@ -4,6 +4,8 @@ module Game
     MAP = { "width" => 3_200, "height" => 2_400 }.freeze
     BOT_COUNT = 12
     FOOD_COUNT = 140
+    MAX_FOOD_COUNT = FOOD_COUNT + (BOT_COUNT * 20)
+    DEATH_DROP_STRIDE = 2
     BOT_RESPAWN_TICKS = 60
     BOT_NAMES = %w[Лис Рыжик Пиксель Шустрик Клевер Искра Нори Бублик Комета Пончик Мята Финик].freeze
     BOT_COLORS = %w[#38bdf8 #c084fc #fb7185 #fbbf24 #34d399 #60a5fa].freeze
@@ -17,8 +19,11 @@ module Game
       )
 
       bots = BOT_COUNT.times.map do |index|
-        x = 420 + ((index % 4) * 780)
-        y = 360 + ((index / 4) * 760)
+        # Расставляем ботов по внешнему кольцу, чтобы в первые секунды они не
+        # врезались в игрока, который появляется в центре карты.
+        orbit_angle = (2 * Math::PI * index) / BOT_COUNT
+        x = center_x + (Math.cos(orbit_angle) * 1_100)
+        y = center_y + (Math.sin(orbit_angle) * 850)
         angle = Math.atan2(center_y - y, center_x - x)
         Bot.spawn(
           id: "bot-#{index + 1}", nickname: BOT_NAMES[index], type: "bot",
@@ -32,6 +37,7 @@ module Game
         "nickname" => nickname,
         "map" => MAP,
         "tick" => 0,
+        "last_input_sequence" => -1,
         "status" => "running",
         "is_dead" => false,
         "started_at" => Time.current.iso8601,
@@ -56,12 +62,12 @@ module Game
       snakes.each do |snake|
         next unless snake.alive
 
-        snake.choose_direction!(foods, map) if snake.is_a?(Bot)
+        snake.choose_direction!(foods, map, snakes) if snake.is_a?(Bot)
         snake.move!
       end
 
       consume_food!(snakes, foods, map)
-      resolve_collisions!(snakes, state.fetch("tick"), map)
+      resolve_collisions!(snakes, state.fetch("tick"), map, foods)
 
       player = snakes.find { |snake| snake.type == "player" }
       if player && !player.alive
@@ -110,10 +116,10 @@ module Game
         true
       end
 
-      consumed.times { foods << Food.spawn(map) }
+      consumed.times { foods << Food.spawn(map) if foods.length < FOOD_COUNT }
     end
 
-    def self.resolve_collisions!(snakes, tick, map)
+    def self.resolve_collisions!(snakes, tick, map, foods)
       snakes.each do |snake|
         next unless snake.alive
 
@@ -123,7 +129,7 @@ module Game
                   head.fetch("y") > map.fetch("height") - Snake::RADIUS
 
         if outside
-          kill_snake!(snake, tick)
+          kill_snake!(snake, tick, foods)
           next
         end
 
@@ -139,15 +145,28 @@ module Game
 
         next unless owner
 
-        kill_snake!(snake, tick)
+        kill_snake!(snake, tick, foods)
         owner.add_kill!
       end
     end
 
-    def self.kill_snake!(snake, tick)
+    def self.kill_snake!(snake, tick, foods)
+      return unless snake.alive
+
+      # Тело превращается в ценную еду до очистки модели умершей змейки.
+      drop_snake_food!(snake, foods)
       respawn_at = snake.type == "bot" ? tick + BOT_RESPAWN_TICKS : nil
       snake.kill!(respawn_at_tick: respawn_at)
     end
-    private_class_method :respawn_bots!, :consume_food!, :resolve_collisions!, :kill_snake!
+
+    def self.drop_snake_food!(snake, foods)
+      available_slots = [MAX_FOOD_COUNT - foods.length, 0].max
+      drops = snake.body.each_with_index.filter_map do |point, index|
+        Food.death_drop(point) if (index % DEATH_DROP_STRIDE).zero?
+      end
+      foods.concat(drops.first(available_slots))
+    end
+
+    private_class_method :respawn_bots!, :consume_food!, :resolve_collisions!, :kill_snake!, :drop_snake_food!
   end
 end

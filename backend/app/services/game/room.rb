@@ -26,7 +26,10 @@ module Game
           execution_interval: GameLoop::TICK_SECONDS,
           interval_type: :fixed_rate
         ) do |task|
-          Rails.application.executor.wrap do
+          # Долгоживущий TimerTask должен запускать каждый тик через reloader:
+          # в development Rails выгружает константы между запросами, и обычный
+          # executor оставлял фоновый поток без Game::Store и других сервисов.
+          Rails.application.reloader.wrap do
             begin
               finished = tick_once
               if finished
@@ -58,10 +61,11 @@ module Game
       Store.read_room(id)
     end
 
-    def self.apply_input(room_id, angle:, boost:)
+    def self.apply_input(room_id, angle:, boost:, sequence: nil)
       Store.with_room_state(room_id) do |state|
         next :missing unless state
         next :finished unless state["status"] == "running"
+        next :stale if sequence && sequence <= state.fetch("last_input_sequence", -1).to_i
 
         index = state.fetch("snakes").index { |snake| snake["type"] == "player" }
         next :missing unless index
@@ -69,6 +73,7 @@ module Game
         player = Snake.new(state.fetch("snakes")[index])
         player.set_input!(angle: angle, boost: boost)
         state["snakes"][index] = player.to_h
+        state["last_input_sequence"] = sequence if sequence
         :ok
       end || :busy
     end

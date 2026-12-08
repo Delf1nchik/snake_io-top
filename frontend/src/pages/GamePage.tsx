@@ -7,6 +7,11 @@ import { GameCanvas } from '../components/GameCanvas'
 import { useAuthStore } from '../store/authStore'
 import type { GameSession } from '../types'
 
+const INPUT_INTERVAL_MS = 33
+const STATE_POLL_INTERVAL_MS = 33
+const MAX_IN_FLIGHT_STATE_REQUESTS = 3
+const MAX_IN_FLIGHT_INPUT_REQUESTS = 4
+
 export function GamePage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -18,7 +23,9 @@ export function GamePage() {
   const [pollError, setPollError] = useState<string | null>(null)
   const startRequested = useRef(false)
   const latestInput = useRef<{ angle: number; boost: boolean } | null>(null)
-  const inputInFlight = useRef(false)
+  const inputRequestsInFlight = useRef(0)
+  const inputSequence = useRef(0)
+  const pollLatencyMs = useRef(0)
 
   const startMutation = useMutation({
     mutationFn: startGame,
@@ -64,19 +71,35 @@ export function GamePage() {
     if (!roomId || isDead) return
 
     let stopped = false
-    let timeoutId: number | undefined
+    let requestsInFlight = 0
+    let lastAppliedTick = -1
+    let lastAppliedRequest = 0
+    let requestSequence = 0
+    let frameId = 0
+    let lastPollAt = 0
 
-    // Следующий опрос запускается сразу после ответа (или через остаток 50 мс),
-    // поэтому задержка HTTP больше не прибавляется к интервалу TanStack Query.
+    // Проверяем время polling через RAF: таймеры браузера могут срабатывать
+    // с большой задержкой, из-за чего клиент получает редкие снимки и червяк дёргается.
     const poll = async () => {
+      requestsInFlight += 1
+      const requestId = ++requestSequence
       const requestStartedAt = performance.now()
+      lastPollAt = performance.now()
       try {
         const nextSession = await fetchGameState()
         if (stopped) return
 
-        queryClient.setQueryData(['game', roomId], nextSession)
+        const nextTick = nextSession.state.tick
+        // Запросы могут завершаться не в том порядке, в котором ушли.
+        // Не даём запоздавшему ответу вернуть клиент на более старый тик.
+        if (nextTick > lastAppliedTick || (nextTick === lastAppliedTick && requestId > lastAppliedRequest)) {
+          lastAppliedTick = nextTick
+          lastAppliedRequest = requestId
+          queryClient.setQueryData(['game', roomId], nextSession)
+        }
         setPollError(null)
       } catch (error) {
+        if (stopped) return
         if (error instanceof ApiError && error.status === 401) {
           stopped = true
           clearSession()
@@ -90,17 +113,24 @@ export function GamePage() {
           setPollError('Связь с сервером прервалась, переподключаемся…')
         }
       } finally {
-        if (!stopped) {
-          const waitMs = Math.max(0, 50 - (performance.now() - requestStartedAt))
-          timeoutId = window.setTimeout(() => void poll(), waitMs)
-        }
+        pollLatencyMs.current = Math.round(performance.now() - requestStartedAt)
+        requestsInFlight -= 1
       }
     }
 
+    const pollOnFrame = (now: number) => {
+      if (stopped) return
+      if (requestsInFlight < MAX_IN_FLIGHT_STATE_REQUESTS && now - lastPollAt >= STATE_POLL_INTERVAL_MS) {
+        void poll()
+      }
+      frameId = window.requestAnimationFrame(pollOnFrame)
+    }
+
     void poll()
+    frameId = window.requestAnimationFrame(pollOnFrame)
     return () => {
       stopped = true
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId)
+      window.cancelAnimationFrame(frameId)
     }
   }, [session?.room_id, isDead, queryClient, clearSession, navigate])
 
@@ -110,30 +140,42 @@ export function GamePage() {
 
   useEffect(() => {
     if (!session) return
-    const timer = window.setInterval(() => {
-      const input = latestInput.current
-      if (!input || inputInFlight.current) return
+    let frameId = 0
+    let lastSentAt = performance.now()
 
-      latestInput.current = null
-      inputInFlight.current = true
-      void sendGameInput(input)
-        .then(() => setInputError(null))
-        .catch((error: unknown) => {
-          if (error instanceof ApiError && error.status === 401) {
-            clearSession()
-            navigate('/login', { replace: true })
-            return
-          }
-          if (error instanceof ApiError && error.status < 500 && error.status !== 409) {
-            setInputError(error.message)
-          }
-        })
-        .finally(() => {
-          inputInFlight.current = false
-        })
-    }, 50)
+    const sendInputOnFrame = (now: number) => {
+      if (
+        now - lastSentAt >= INPUT_INTERVAL_MS &&
+        inputRequestsInFlight.current < MAX_IN_FLIGHT_INPUT_REQUESTS
+      ) {
+        const input = latestInput.current
+        if (input) {
+          latestInput.current = null
+          inputRequestsInFlight.current += 1
+          lastSentAt = now
+          void sendGameInput({ ...input, sequence: ++inputSequence.current })
+            .then(() => setInputError(null))
+            .catch((error: unknown) => {
+              if (error instanceof ApiError && error.status === 401) {
+                clearSession()
+                navigate('/login', { replace: true })
+                return
+              }
+              if (error instanceof ApiError && error.status < 500 && error.status !== 409) {
+                setInputError(error.message)
+              }
+            })
+            .finally(() => {
+              inputRequestsInFlight.current -= 1
+            })
+        }
+      }
 
-    return () => window.clearInterval(timer)
+      frameId = window.requestAnimationFrame(sendInputOnFrame)
+    }
+
+    frameId = window.requestAnimationFrame(sendInputOnFrame)
+    return () => window.cancelAnimationFrame(frameId)
   }, [session, clearSession, navigate])
 
   if (!snapshot) {
@@ -161,7 +203,7 @@ export function GamePage() {
       </div>
 
       <div className="relative h-[min(74vh,760px)] min-h-[430px] overflow-hidden rounded-3xl border border-lime-100/10 bg-[#0b110d] shadow-[0_30px_90px_rgba(0,0,0,0.42)]">
-        <GameCanvas snapshot={snapshot} onInput={queueInput} />
+        <GameCanvas snapshot={snapshot} onInput={queueInput} pollLatencyMs={pollLatencyMs} />
 
         <div className="pointer-events-none absolute left-4 top-4 flex gap-2 sm:left-6 sm:top-6">
           <HudStat label="Счёт" value={player?.score ?? 0} />

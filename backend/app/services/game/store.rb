@@ -143,10 +143,14 @@ module Game
         with_memory_lock(room_lock_key(room_id)) do
           next :lease_lost if owner && !renew_memory_lease(room_id, owner)
 
-          state = MEMORY_MUTEX.synchronize { MEMORY_ROOMS[room_id] }
+          # Тик меняет отдельную копию, не блокируя чтение предыдущего снапшота.
+          # После расчёта ссылка подменяется атомарно — читатели всегда видят целое состояние.
+          state = MEMORY_MUTEX.synchronize { duplicate_state(MEMORY_ROOMS[room_id]) }
           next :missing unless state
 
-          yield state
+          result = yield state
+          MEMORY_MUTEX.synchronize { MEMORY_ROOMS[room_id] = state }
+          result
         end
       end
 

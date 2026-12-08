@@ -10,7 +10,7 @@ export function fetchGameState() {
   return apiRequest<GameSession>('/game/state', { token: currentToken() })
 }
 
-export function sendGameInput(input: { angle: number; boost: boolean }) {
+export function sendGameInput(input: { angle: number; boost: boolean; sequence: number }) {
   return apiRequest<void>('/game/input', { method: 'POST', body: input, token: currentToken() })
 }
 
