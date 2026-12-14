@@ -44,7 +44,7 @@ export function HomePage() {
               <p className="mt-2 text-sm text-lime-100/65">Тренируйся на арене и собирай массу.</p>
             </div>
             <Link
-              to="/game"
+              to="/game-v2"
               className="rounded-xl bg-lime-300 px-6 py-3 text-sm font-bold text-zinc-950 shadow-[0_8px_24px_rgba(163,230,53,0.16)] transition hover:-translate-y-0.5 hover:bg-lime-200"
             >
               Играть

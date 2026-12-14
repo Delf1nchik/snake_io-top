@@ -43,7 +43,7 @@ export function ProfilePage() {
           <h1 className="mt-2 text-3xl font-semibold text-lime-50">{user.nickname}</h1>
           <p className="mt-1 text-sm text-lime-100/55">{user.email}</p>
         </div>
-        <Link to="/game" className="rounded-xl bg-lime-300 px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-lime-200">
+        <Link to="/game-v2" className="rounded-xl bg-lime-300 px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-lime-200">
           Новый матч
         </Link>
       </div>

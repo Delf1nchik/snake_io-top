@@ -1,0 +1,18 @@
+#!/usr/bin/env ruby
+require "bundler/setup"
+require_relative "../app/services/game_v2/runner"
+
+$stdout.sync = true
+stopping = false
+Signal.trap("INT") { stopping = true }
+Signal.trap("TERM") { stopping = true }
+
+begin
+  unless GameV2::Runner.new.run { stopping }
+    warn "GameV2: другой Game Runner уже владеет симуляцией"
+    exit 1
+  end
+rescue Redis::BaseError, GameV2::RedisStore::LeaseLost => error
+  warn "GameV2: Game Runner остановлен (#{error.class})"
+  exit 1
+end

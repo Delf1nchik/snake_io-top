@@ -1,0 +1,173 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { SnapshotBuffer, RenderClock, PlayerPrediction, interpolate } from '../src/game-v2/motion.ts'
+import { traceBody } from '../src/game-v2/bodyCurve.ts'
+import { interpolateBots } from '../src/game-v2/bots.ts'
+
+test('bot movement and length interpolate only within one generation', () => {
+  const first = snapshot(1)
+  const second = snapshot(2)
+  first.bots = [{...first.snake, id: 1, generation: 1}]
+  second.bots = [{...second.snake, id: 1, generation: 1, length: 128.8, body: [...second.snake.body, [-118.4, 0]]}]
+  const draw = time => interpolateBots([first, second], time, [0, 0], 800, 600)
+  assert.ok(Math.abs(draw(75)[0].contour[0][0] - 7.8) < .001)
+  assert.equal(draw(75)[0].length, 127.4)
+  second.bots[0].generation++
+  assert.equal(draw(75)[0].contour[0][0], 5.2)
+  assert.equal(draw(100)[0].contour[0][0], 10.4)
+  second.bots = []
+  assert.deepEqual(draw(100), [])
+  assert.deepEqual(interpolateBots([first], 50, [2000, 2000], 800, 600), [])
+})
+
+test('clips a rounded tail without changing the existing curve as length crosses a segment boundary', () => {
+  const points = [[0, 0], [14, 0], [26, 7], [33, 19], [33, 33], [27, 46]]
+  function draw(length) {
+    const curves = []
+    traceBody({ moveTo() {}, quadraticCurveTo: (...args) => curves.push(args) }, points, length)
+    return curves
+  }
+  const before = draw(2.999)
+  const after = draw(3.001)
+  assert.deepEqual(before.slice(0, -1), after.slice(0, -1))
+  assert.ok(Math.hypot(before.at(-1)[2] - after.at(-1)[2], before.at(-1)[3] - after.at(-1)[3]) < .04)
+  assert.deepEqual(draw(2.5), draw(2.501).slice(0, -1))
+})
+
+function snapshot(tick, angle = 0) {
+  return {
+    room_id: 'a', tick, time_ms: tick * 50, ack_sequence: tick - 1,
+    boost_multiplier: 1.9, boost_cost: 2, min_mass: 10, max_segments: 64, segment_spacing: 14, tail_growth_rate: 56,
+    snake: {angle, mass: 20, boosting: false, length: 126, body: Array.from({length: 10}, (_, i) => [tick * 5.2 - i * 14, 0])},
+  }
+}
+
+test('rejects repeated, reordered and foreign snapshots and bounds history', () => {
+  const buffer = new SnapshotBuffer()
+  for (let i = 0; i < 50; i++) assert.ok(buffer.push(snapshot(i), i * 50))
+  assert.equal(buffer.frames.length, 32)
+  assert.equal(buffer.push(snapshot(48), 4000), false)
+  assert.equal(buffer.push(snapshot(49), 4000), false)
+  assert.equal(buffer.push({...snapshot(51), room_id: 'b'}, 4000), false)
+  assert.equal(buffer.received, 2450)
+})
+
+test('interpolates missing ticks and turns across zero by the shorter arc', () => {
+  const pose = interpolate([snapshot(1, -0.1), snapshot(3, 2 * Math.PI + 0.1)], 100)
+  assert.ok(Math.abs(pose.x - 10.4) < 1e-8)
+  assert.ok(Math.abs(pose.angle) < 1e-8)
+  assert.equal(interpolate([snapshot(1)], 800).x, 5.2 + 104 * .18)
+})
+
+test('limits extrapolation and recovers after a suspended tab', () => {
+  const buffer = new SnapshotBuffer()
+  const clock = new RenderClock()
+  buffer.push(snapshot(2), 0)
+  clock.advance(0, buffer)
+  assert.equal(clock.time, 0)
+  assert.equal(clock.advance(400, buffer).frozen, true)
+  assert.equal(clock.exhaustions, 1)
+  buffer.push(snapshot(42), 2000)
+  assert.equal(clock.advance(2000, buffer).reset, true)
+  assert.equal(clock.time, 2000)
+})
+
+test('turns immediately and bounds correction, displacement and body spacing through jitter', () => {
+  const player = new PlayerPrediction()
+  const buffer = new SnapshotBuffer()
+  const clock = new RenderClock()
+  buffer.push(snapshot(1), 0)
+  player.update(buffer, clock, 0)
+  player.sent(3)
+  for (let t = 10; t <= 1500; t += 10) {
+    if (t % 150 === 0) buffer.push(snapshot(t / 50 + 1), t)
+    const [x, y] = player.body[0]
+    player.update(buffer, clock, t, t < 300 ? 1 : 0)
+    if (t === 10) assert.ok(player.body[0][1] > 0)
+    const distance = Math.hypot(player.body[0][0] - x, player.body[0][1] - y)
+    assert.ok(distance > .67 && distance < 1.41)
+    assert.ok(player.correction <= .361)
+    for (let i = 1; i < 10; i++) {
+      const [a, b] = player.body[i]
+      const [c, d] = player.body[i - 1]
+      assert.ok(Math.hypot(a - c, b - d) <= 14.001)
+    }
+  }
+  assert.ok(Math.abs(player.body[0][1]) < 1)
+})
+
+test('a stale snapshot after a pause never rewinds the player', () => {
+  const player = new PlayerPrediction()
+  const buffer = new SnapshotBuffer()
+  const clock = new RenderClock()
+  buffer.push(snapshot(1), 0)
+  player.update(buffer, clock, 0)
+  player.update(buffer, clock, 40)
+  const head = player.body[0]
+  player.update(buffer, clock, 2000)
+  assert.deepEqual(player.body[0], head)
+  buffer.push(snapshot(41), 2010)
+  player.update(buffer, clock, 2010)
+  assert.deepEqual(player.body[0], snapshot(41).snake.body[0])
+})
+
+test('predicts a held boost and extends a new segment gradually from the tail', () => {
+  const player = new PlayerPrediction()
+  const clock = new RenderClock()
+  const buffer = new SnapshotBuffer()
+  buffer.push(snapshot(1), 0)
+  player.update(buffer, clock, 0)
+  const initialHead = player.body[0][0]
+  player.update(buffer, clock, 10, 0, true)
+  assert.ok(player.body[0][0] - initialHead > 1.6)
+
+  const grown = snapshot(2)
+  grown.snake.body.push([grown.snake.body.at(-1)[0] - 14, 0])
+  grown.snake.length = 140
+  buffer.push(grown, 50)
+  player.update(buffer, clock, 50, 0, false)
+  assert.equal(player.body.length, 11)
+  const gap = player.body.at(-2)[0] - player.body.at(-1)[0]
+  assert.ok(Math.abs(gap - 2.24) < .001)
+
+  const depleted = snapshot(3)
+  depleted.snake.mass = depleted.min_mass
+  buffer.push(depleted, 100)
+  const before = player.body[0][0]
+  player.update(buffer, clock, 100, 0, true)
+  assert.ok(player.body[0][0] - before < 7.01)
+})
+
+test('grows a continuous tail across whole segment boundaries', () => {
+  const player = new PlayerPrediction()
+  const clock = new RenderClock()
+  const buffer = new SnapshotBuffer()
+  const frame = snapshot(1)
+  buffer.push(frame, 0)
+  player.update(buffer, clock, 0)
+  for (let t = 10; t <= 400; t += 10) {
+    if (t % 50 === 0) {
+      const state = snapshot(t / 50 + 1)
+      state.snake.length = 154
+      buffer.push(state, t)
+    }
+    const tailOffset = player.body[0][0] - player.body.at(-1)[0]
+    player.update(buffer, clock, t)
+    const added = player.body[0][0] - player.body.at(-1)[0] - tailOffset
+    assert.ok(added >= -1e-8 && added <= .560001)
+  }
+  assert.ok(player.body.length > 11)
+})
+
+test('a terminal snapshot stops prediction even after a long pause', () => {
+  const player = new PlayerPrediction()
+  const clock = new RenderClock()
+  const buffer = new SnapshotBuffer()
+  buffer.push(snapshot(1), 0)
+  player.update(buffer, clock, 0)
+  const head = player.body[0]
+  buffer.push({...snapshot(51), death_reason: 'wall'}, 2500)
+  player.update(buffer, clock, 2500, 1, true)
+  assert.deepEqual(player.body[0], head)
+  assert.equal(player.correction, 0)
+})

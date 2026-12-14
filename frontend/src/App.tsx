@@ -4,6 +4,7 @@ import { useAuthStore } from './store/authStore'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
 import { GamePage } from './pages/GamePage'
+import { GameV2Page } from './pages/GameV2Page'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 
@@ -22,6 +23,7 @@ export default function App() {
             <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
             <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
             <Route path="/game" element={<AuthenticatedOnly><GamePage /></AuthenticatedOnly>} />
+            <Route path="/game-v2" element={<AuthenticatedOnly><GameV2Page /></AuthenticatedOnly>} />
             <Route path="/profile" element={<AuthenticatedOnly><ProfilePage /></AuthenticatedOnly>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

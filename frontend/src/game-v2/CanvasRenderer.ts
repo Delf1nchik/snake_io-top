@@ -1,0 +1,103 @@
+import type { PlayerPrediction, Point, Snapshot } from './motion.ts'
+import { traceBody } from './bodyCurve.ts'
+import { interpolateBots } from './bots.ts'
+
+export class Camera {
+  x = 0
+  y = 0
+  follow([x, y]: Point) {
+    this.x = x
+    this.y = y
+  }
+}
+
+export class CanvasRenderer {
+  camera = new Camera()
+  private context: CanvasRenderingContext2D
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.context = canvas.getContext('2d', { alpha: false })!
+  }
+
+  draw(player: PlayerPrediction, map: Snapshot, frames: Snapshot[], time: number) {
+    const ctx = this.context
+    const canvas = ctx.canvas
+    const w = canvas.clientWidth
+    const h = canvas.clientHeight
+    const dpr = Math.min(devicePixelRatio, 2)
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr)
+      canvas.height = Math.round(h * dpr)
+    }
+    this.camera.follow(player.body[0])
+    const { x, y } = this.camera
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.fillStyle = '#090f18'
+    ctx.fillRect(0, 0, w, h)
+    ctx.translate(w / 2 - x, h / 2 - y)
+    ctx.fillStyle = '#111e2c'
+    ctx.fillRect(0, 0, map.width, map.height)
+    ctx.beginPath()
+    for (let i = 0; i <= map.width; i += 48) {
+      ctx.moveTo(i, 0)
+      ctx.lineTo(i, map.height)
+    }
+    for (let i = 0; i <= map.height; i += 48) {
+      ctx.moveTo(0, i)
+      ctx.lineTo(map.width, i)
+    }
+    ctx.lineWidth = 1
+    ctx.strokeStyle = '#1c3041'
+    ctx.stroke()
+    ctx.strokeStyle = '#ff9276'
+    ctx.lineWidth = 4
+    ctx.strokeRect(0, 0, map.width, map.height)
+
+    const foodRadius = map.food_radius
+    ctx.fillStyle = '#ffc66f'
+    ctx.beginPath()
+    for (const [, fx, fy] of map.food) {
+      if (Math.abs(fx - x) > w / 2 + foodRadius || Math.abs(fy - y) > h / 2 + foodRadius) continue
+      ctx.moveTo(fx + foodRadius, fy)
+      ctx.arc(fx, fy, foodRadius, 0, Math.PI * 2)
+    }
+    ctx.fill()
+
+    for (const bot of interpolateBots(frames, time, player.body[0], w, h)) {
+      this.drawSnake(bot.contour, bot.angle, bot.length, map, bot.color)
+      ctx.fillStyle = '#e2e8f0'
+      ctx.font = '12px system-ui'
+      ctx.textAlign = 'center'
+      ctx.fillText(bot.name, bot.contour[0][0], bot.contour[0][1] - 18)
+    }
+    const tail = player.body.at(-1)!
+    const gradient = ctx.createLinearGradient(...tail, x, y)
+    gradient.addColorStop(0, '#13a697')
+    gradient.addColorStop(1, '#83ffba')
+    this.drawSnake(player.contour, player.angle, player.visibleLength, map, gradient)
+  }
+
+  private drawSnake(points: Point[], angle: number, length: number, map: Snapshot, color: string | CanvasGradient) {
+    const ctx = this.context
+    ctx.save()
+    ctx.lineCap = ctx.lineJoin = 'round'
+    ctx.beginPath()
+    traceBody(ctx, points, length / map.segment_spacing)
+    ctx.strokeStyle = color
+    ctx.lineWidth = map.snake.radius * 2
+    ctx.stroke()
+    ctx.translate(...points[0])
+    ctx.rotate(angle)
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#fff'
+      ctx.beginPath()
+      ctx.arc(4, side * 4.7, 3.8, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#102335'
+      ctx.beginPath()
+      ctx.arc(5.5, side * 4.7, 2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+}

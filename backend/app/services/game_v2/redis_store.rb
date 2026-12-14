@@ -1,0 +1,88 @@
+require "redis"
+require "securerandom"
+require "digest/sha1"
+require "zlib"
+require_relative "config"
+
+module GameV2
+  class RedisStore
+    class LeaseLost < StandardError; end
+
+    MAX_SEQUENCE = (2**53) - 1
+    SCRIPT = File.read(File.join(__dir__, "redis_store.lua")).freeze
+    SCRIPT_SHA = Digest::SHA1.hexdigest(SCRIPT)
+    COMPRESS_FROM = 10_000
+    COMPRESSED = "Z1".b.freeze
+
+    def self.shared
+      @shared ||= new
+    end
+
+    def initialize(redis: Redis.new(url: ENV.fetch("GAME_V2_REDIS_URL", "redis://127.0.0.1:6379/0"),
+      timeout: 1, reconnect_attempts: 0), prefix: "game_v2:", room_ttl: 120, lease_ttl: 5)
+      @redis = redis
+      @prefix = prefix
+      @room_ttl = room_ttl
+      @lease_ttl = lease_ttl
+    end
+
+    def start(user_id)
+      execute("start", user_id, SecureRandom.uuid)
+    end
+
+    def input(user_id, room_id, angle, sequence, boost: false)
+      execute("input", user_id, room_id, angle, sequence, boost ? Config::BOOST_TIMEOUT_MS : 0).first
+    end
+
+    def state(user_id, room_id, after_tick)
+      response = execute("state", user_id, room_id, after_tick)
+      payload = response[1]
+      if payload&.start_with?(COMPRESSED)
+        response[1] = Zlib::Inflate.inflate(payload.byteslice(COMPRESSED.bytesize..)).force_encoding("UTF-8")
+      end
+      response
+    end
+
+    def leave(user_id, room_id)
+      execute("leave", user_id, room_id).first
+    end
+
+    def acquire(token)
+      @redis.set("#{@prefix}runner", token, nx: true, ex: @lease_ttl)
+    end
+
+    def release(token)
+      execute("release", token)
+    end
+
+    def rooms(token)
+      result = execute("rooms", token)
+      raise LeaseLost if result.nil?
+
+      result
+    end
+
+    def publish(token, snapshots)
+      fields = snapshots.flat_map do |id, tick, snapshot, finished|
+        # На Windows с Redis в WSL крупная запись добавляла 30–45 мс.
+        # Сжимаем готовый JSON один раз до публикации, HTTP по-прежнему отдаёт JSON.
+        payload = snapshot.bytesize >= COMPRESS_FROM ? COMPRESSED + Zlib::Deflate.deflate(snapshot, Zlib::BEST_SPEED) : snapshot
+        [id, tick, payload, finished ? 1 : 0]
+      end
+      result = execute("publish", token, *fields)
+      raise LeaseLost if result.nil?
+    end
+
+    private
+
+    def execute(operation, *arguments)
+      keys = ["#{@prefix}runner", "#{@prefix}active"]
+      argv = [operation, @prefix, @room_ttl, @lease_ttl, *arguments]
+      @redis.evalsha(SCRIPT_SHA, keys: keys, argv: argv)
+    rescue Redis::CommandError => error
+      raise unless error.message.start_with?("NOSCRIPT")
+
+      @redis.eval(SCRIPT, keys: keys, argv: argv)
+    end
+  end
+end

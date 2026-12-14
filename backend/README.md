@@ -29,3 +29,30 @@ bin/rails server
 - `app/services/game` — комната, тик игрового цикла, физика змей, ИИ ботов и Redis-хранилище.
 - `app/controllers/api/v1` — REST API и проверка JWT.
 - `app/jobs/record_match_job.rb` — сохранение результата и начисление опыта.
+
+## GameV2
+
+Из каталога `backend` запустите Rails и Game Runner в двух терминалах PowerShell.
+Оба процесса используют `GAME_V2_REDIS_URL` (по умолчанию `redis://127.0.0.1:6379/0`).
+
+```powershell
+bundle exec ruby bin/game_v2_runner
+```
+
+```powershell
+bundle exec ruby bin/rails server
+```
+
+Для установленного Redis в Ubuntu WSL оставьте открытым терминал Ubuntu и проверьте `redis-cli ping` в нём.
+Game Runner выводит JSON-метрики каждые 10 секунд и останавливается по Ctrl+C. При перезапуске Runner активные матчи завершаются.
+Освободившаяся или завершённая комната доступна владельцу со статусом 410 до истечения TTL. Просроченная комната возвращает 404.
+
+Используйте JWT в `Authorization: Bearer …`. `POST /api/v2/game/start` возвращает `room_id`.
+Под `/api/v2/game/:room_id` доступны `POST /input` с полями `angle` и `sequence`, `GET /state?after_tick=N` и `POST /leave`.
+Первый снимок можно запросить без `after_tick`. HTTP 204 означает, что нового снимка пока нет. Время снимка `time_ms` отсчитывается от начала симуляции комнаты.
+
+Для тестов с реальным Redis задайте `GAME_V2_REDIS_TEST_URL` и запустите `bundle exec ruby bin/rails test test/integration/api_v2_game_flow_test.rb`.
+Для HTTP-замера задайте `GAME_V2_TOKEN` с JWT отдельного тестового пользователя без активной комнаты и выполните `ruby benchmark/game_v2_http.rb`.
+Для воспроизведения замера в Windows перед запуском Rails задайте в его терминале `$env:GAME_V2_BENCH='1'`. В этом режиме изменения кода требуют перезапуска Rails.
+После входа в Vite откройте `/game-v2?debug=1` для просмотра частоты кадров, тиков, снимков и коррекции движения.
+Скрипт ведёт матч 35 секунд, а длительности серверных шагов и пропуски тиков выводит Game Runner.
