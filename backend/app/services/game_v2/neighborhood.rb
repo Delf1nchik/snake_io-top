@@ -8,8 +8,11 @@ module GameV2
     def initialize(food, snakes)
       @food = {}
       @points = {}
+      @heads = {}
       food.each_with_index { |(_, x, y), i| (@food[key(x, y)] ||= []) << i }
       snakes.each do |snake|
+        head = snake.head
+        (@heads[key(head.x, head.y)] ||= []) << snake
         snake.body.each { |p| (@points[key(p.x, p.y)] ||= []) << [snake, p] }
       end
     end
@@ -22,6 +25,10 @@ module GameV2
       nearby(@points, head, range, &block)
     end
 
+    def each_head(x, y, range, &block)
+      nearby_at(@heads, x, y, range, &block)
+    end
+
     private
 
     def key(x, y)
@@ -29,9 +36,13 @@ module GameV2
     end
 
     def nearby(grid, head, range, &block)
-      left = (head.x - range).div(CELL)
-      right = (head.x + range).div(CELL)
-      (head.y - range).div(CELL).upto((head.y + range).div(CELL)) do |row|
+      nearby_at(grid, head.x, head.y, range, &block)
+    end
+
+    def nearby_at(grid, x, y, range, &block)
+      left = (x - range).div(CELL)
+      right = (x + range).div(CELL)
+      (y - range).div(CELL).upto((y + range).div(CELL)) do |row|
         left.upto(right) { |col| grid[row * STRIDE + col]&.each(&block) }
       end
     end

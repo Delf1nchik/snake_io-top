@@ -48,7 +48,9 @@ module GameV2
       # Стабильный порядок разрешает равные цели независимо от порядка массива.
       living = snakes.select(&:alive?).sort_by { |s| @controllers[s]&.id || 0 }
       grid = Neighborhood.new(food, living)
-      bots.each { |bot| bot.decide(grid, food, tick) if bot.snake&.alive? }
+      claims = Hash.new(0)
+      bots.each { |bot| claims[bot.target_key] += 1 if bot.snake&.alive? && bot.target_key }
+      bots.each { |bot| bot.decide(grid, food, tick, claims) if bot.snake&.alive? }
       @ai_seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
       if living.one?
         entrant = living.first
@@ -84,9 +86,10 @@ module GameV2
         24.times do
           x = @random.rand((length + 150)..(Config::MAP_WIDTH - 180))
           y = @random.rand(150..(Config::MAP_HEIGHT - 150))
-          next unless safe_spawn?(x, y, length, 110)
+          angle = bot.preferred_angle
+          next unless safe_spawn?(x, y, length, 110, angle)
 
-          entrant = Snake.new(x: x, y: y)
+          entrant = Snake.new(x: x, y: y, angle: angle)
           bot.spawn(entrant)
           snakes << entrant
           @controllers[entrant] = bot
@@ -101,12 +104,15 @@ module GameV2
         @random.rand(radius..Config::MAP_HEIGHT - radius)]
     end
 
-    def safe_spawn?(x, y, length, clearance = 2 * Config::BODY_RADIUS + Config::SEGMENT_SPACING / 2)
-      # Полоса появления охватывает тело целиком. Запас в полсегмента
-      # учитывает участки между двумя точками уже существующего тела.
+    def safe_spawn?(x, y, length, clearance = 2 * Config::BODY_RADIUS + Config::SEGMENT_SPACING / 2, angle = 0)
+      # Проверяем расстояние до всего начального тела с учётом курса.
+      dx, dy = Math.cos(angle), Math.sin(angle)
+      squared_clearance = clearance**2
       snakes.none? do |entrant|
         entrant.alive? && entrant.body.any? do |point|
-          Math.hypot(point.x - point.x.clamp(x - length, x), point.y - y) <= clearance
+          px, py = point.x - x, point.y - y
+          along = (px * dx + py * dy).clamp(-length, 0)
+          (px - along * dx)**2 + (py - along * dy)**2 <= squared_clearance
         end
       end
     end
