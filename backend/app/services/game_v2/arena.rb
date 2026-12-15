@@ -129,18 +129,37 @@ module GameV2
       budget = (entrant.mass * Config::DEATH_FOOD_FRACTION).floor
       return if budget.zero?
 
-      # Делим целый бюджет без округления вверх. Остаток распределяем по одной единице.
-      count = (budget.to_f / Config::DEATH_PORTION).round.clamp(1, Config::MAX_DEATH_FOOD)
-      portion, remainder = budget.divmod(count)
+      # Длина ломаной учитывает изгибы и неполный сегмент на конце хвоста.
+      body = entrant.body
+      lengths = body.each_cons(2).map { |a, b| Math.hypot(b.x - a.x, b.y - a.y) }
+      length = lengths.sum
+      count = (length.fdiv(Config::DEATH_DROP_SPACING).ceil + 1).clamp(1, Config::MAX_DEATH_FOOD)
+      points = (budget.fdiv(Config::DEATH_MASS_PER_POINT)).round.clamp(1, Config::MAX_DEATH_FOOD)
+      expiry = tick + 1 + Config::DEATH_FOOD_TTL
+      group = @food_id + 1
       radius = Config::DEATH_FOOD_RADIUS
+      edge = 0
+      traversed = 0.0
       count.times do |index|
-        # Центры равных участков тела, включая коротких змей с одной частицей.
-        point = entrant.body[(2 * index + 1) * entrant.body.size / (2 * count)]
+        distance = count == 1 ? 0 : length * index / (count - 1)
+        while edge < lengths.size - 1 && traversed + lengths[edge] < distance
+          traversed += lengths[edge]
+          edge += 1
+        end
+        a = body[edge]
+        b = body[edge + 1] || a
+        span = lengths[edge]
+        ratio = span&.positive? ? ((distance - traversed) / span).clamp(0, 1) : 0
+        x = a.x + (b.x - a.x) * ratio
+        y = a.y + (b.y - a.y) * ratio
         id = @food_id += 1
-        @death_food[id] = tick + 1 + Config::DEATH_FOOD_TTL
-        food << [id, point.x.round.clamp(radius, Config::MAP_WIDTH - radius),
-          point.y.round.clamp(radius, Config::MAP_HEIGHT - radius),
-          radius, portion + (index < remainder ? 1 : 0), bot ? bot.color : "player"]
+        # Более плотная цепочка сохраняет прежний бюджет очков и массы.
+        score = (index + 1) * points / count - index * points / count
+        mass = ((index + 1) * budget * 100 / count - index * budget * 100 / count) / 100.0
+        @death_food[id] = [expiry, group, score]
+        food << [id, x.round.clamp(radius, Config::MAP_WIDTH - radius),
+          y.round.clamp(radius, Config::MAP_HEIGHT - radius),
+          radius, mass, bot ? bot.color : "player"]
       end
       expire_drops if @death_food.size > Config::MAX_DEATH_FOOD
     end
@@ -148,10 +167,13 @@ module GameV2
     def expire_drops
       return if @death_food.empty?
 
-      # Порядок вставки совпадает с порядком истечения срока жизни.
+      # Удаляем целый след, чтобы лимит не оставлял только его хвост.
       removed = false
-      while @death_food.size > Config::MAX_DEATH_FOOD || (!@death_food.empty? && @death_food.first.last <= tick)
-        @death_food.shift
+      while (oldest = @death_food.first)
+        expiry, group, = oldest.last
+        break if @death_food.size <= Config::MAX_DEATH_FOOD && expiry > tick
+
+        @death_food.shift while @death_food.first&.last&.at(1) == group
         removed = true
       end
       food.delete_if { |item| item && item[5] && !@death_food.key?(item.first) } if removed
@@ -169,8 +191,9 @@ module GameV2
         t = (((fx - x) * dx + (fy - y) * dy) / distance_squared).clamp(0, 1)
         next if (fx - x - t * dx)**2 + (fy - y - t * dy)**2 > radius_squared
 
-        entrant.eat!(mass)
-        food[index] = @death_food.delete(id) ? nil : spawn_food
+        drop = @death_food.delete(id)
+        entrant.eat!(mass, points: drop ? drop.last : Config::FOOD_SCORE)
+        food[index] = drop ? nil : spawn_food
       end
     end
   end

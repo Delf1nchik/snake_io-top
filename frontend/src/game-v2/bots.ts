@@ -1,11 +1,25 @@
 import { arc, type Point, type Snapshot } from './motion.ts'
 
+const roles = {
+  aggressor: { title: 'Агрессор', color: '#ff8585' },
+  cautious: { title: 'Осторожный', color: '#7dd3fc' },
+  gatherer: { title: 'Собиратель', color: '#86efac' },
+  explorer: { title: 'Исследователь', color: '#d8a8ff' },
+}
+
+export function botLabel(name: string, role?: keyof typeof roles) {
+  const badge = role && roles[role]
+  return badge ? { text: name + ' · ' + badge.title, color: badge.color }
+    : { text: name, color: '#e2e8f0' }
+}
+
 export type BotSnapshot = {
   id: number
   generation: number
   skin?: string
   color: string
   name: string
+  role?: keyof typeof roles
   angle: number
   length: number
   body: Point[]
@@ -50,7 +64,7 @@ export function interpolateBots(frames: Snapshot[], time: number, camera: Point,
       const [tx, ty] = support(target, i, spacing)
       contour.push([x + (tx - x) * ratio + dx, y + (ty - y) * ratio + dy])
     }
-    result.push({ contour, angle, length, color: bot.color, skin: bot.skin, name: bot.name })
+    result.push({ contour, angle, length, color: bot.color, skin: bot.skin, name: bot.name, role: bot.role })
   }
   return result
 }

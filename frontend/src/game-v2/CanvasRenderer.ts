@@ -2,7 +2,7 @@ import { FoodRenderer } from './food.ts'
 import { paintBody, tailColor } from './skin.ts'
 import type { PlayerPrediction, Point, Snapshot } from './motion.ts'
 import { traceBody } from './bodyCurve.ts'
-import { interpolateBots } from './bots.ts'
+import { botLabel, interpolateBots } from './bots.ts'
 
 export class Camera {
   x = 0
@@ -69,10 +69,18 @@ export class CanvasRenderer {
 
     for (const bot of interpolateBots(frames, time, player.body[0], w, h)) {
       this.drawSnake(bot.contour, bot.angle, bot.length, map, bot.color, bot.skin)
-      ctx.fillStyle = '#e2e8f0'
-      ctx.font = '12px system-ui'
-      ctx.textAlign = 'center'
-      ctx.fillText(bot.name, bot.contour[0][0], bot.contour[0][1] - 18)
+      const [hx, hy] = bot.contour[0]
+      if (Math.abs(hx - x) <= w / 2 && Math.abs(hy - y) <= h / 2) {
+        const label = botLabel(bot.name, bot.role)
+        ctx.font = '600 11px system-ui'
+        ctx.textAlign = 'center'
+        ctx.strokeStyle = '#090f18'
+        ctx.lineWidth = 3
+        ctx.lineJoin = 'round'
+        ctx.strokeText(label.text, hx, hy - 17)
+        ctx.fillStyle = label.color
+        ctx.fillText(label.text, hx, hy - 17)
+      }
     }
     if (map.death_reason) return
     const tail = player.body.at(-1)!

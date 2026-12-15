@@ -31,27 +31,53 @@ module GameV2
       victim.eat!(80)
       200.times { victim.step! }
       arena.send(:kill, victim, :wall)
-      assert_equal 50, arena.food.sum { |item| item[4] }
-      assert_equal 4, arena.food.size
-      assert_equal 4, arena.food.map(&:first).uniq.size
-      assert arena.food.all? { |_, x, y| victim.body.any? { |p| p.x.round == x && p.y.round == y } }
-      drop = arena.food.first
-      drop[1] = 1605
-      arena.step!
-      assert_equal 3, arena.food.size
-      assert_in_delta 20 + drop[4], arena.snake.mass
-      assert_equal 1, arena.score
+      drops = arena.food.dup
+      assert_in_delta 50, drops.sum { |item| item[4] }
+      assert_equal 33, drops.size
+      assert_equal victim.head.to_a.map(&:round), drops.first[1, 2]
+      assert_equal victim.body.last.to_a.map(&:round), drops.last[1, 2]
+      assert drops.each_cons(2).all? { |a, b| (a[1] - b[1]).between?(21, 22) }
+      drops.each_with_index do |drop, i|
+        # Только одна частица за тик, чтобы отдельно проверить очки и отсутствие респавна.
+        drop[1] = (arena.snake.head.x + 5).round
+        arena.step!
+        assert_equal drops.size - i - 1, arena.food.size
+      end
+      assert_in_delta 70, arena.snake.mass
+      assert_equal 4, arena.score
+    end
+
+    def test_curved_body_keeps_both_endpoints_and_follows_bends
+      arena = Arena.new(food_count: 0)
+      victim = Snake.new(x: 1400, y: 1200)
+      victim.eat!(80)
+      230.times do |i|
+        victim.target_angle = i * 0.036
+        victim.step!
+      end
+      arena.send(:kill, victim, :wall)
+      drops = arena.food
+      assert_in_delta 50, drops.sum { |item| item[4] }
+      assert_equal victim.head.to_a.map(&:round), drops.first[1, 2]
+      assert_equal victim.body.last.to_a.map(&:round), drops.last[1, 2]
+      assert drops.each_cons(2).all? { |a, b| Math.hypot(a[1] - b[1], a[2] - b[2]).between?(19, 23) }
+      assert_operator drops.map { |item| item[2] }.minmax.then { |a, b| b - a }, :>, 100
     end
 
     def test_many_deaths_are_bounded_and_expire_separately_from_normal_food
       arena = Arena.new(random: Random.new(5))
       15.times do
-        victim = Snake.new(x: 500, y: 500)
+        victim = Snake.new(x: 1000, y: 500)
         20.times { victim.eat!(16) }
         assert_equal Config::MAX_MASS, victim.mass
+        280.times { victim.step! }
         arena.send(:kill, victim, :wall)
+        assert_operator arena.food.size, :<=, Config::FOOD_COUNT + Config::MAX_DEATH_FOOD
       end
-      assert_equal Config::FOOD_COUNT + Config::MAX_DEATH_FOOD, arena.food.size
+      drops = arena.food.select { |item| item[5] }
+      assert_equal 84, drops.length
+      assert_in_delta 256, drops.sum { |item| item[4] }
+      assert_equal 2, drops.each_slice(42).count { |group| group.first[1] - group.last[1] == 882 }
       (Config::DEATH_FOOD_TTL + 2).times do |i|
         arena.snake.target_angle = i * 0.13
         arena.step!

@@ -19,6 +19,7 @@ module GameV2
       end
       arena.step!
       assert_equal 20, arena.bots.filter_map(&:snapshot).size
+      assert_equal Bot::PROFILES.tally, arena.bots.filter_map(&:snapshot).map { |bot| bot[:role] }.tally
     end
 
     def test_nearest_reachable_food_and_staggered_choices
@@ -71,7 +72,7 @@ module GameV2
       arena.step!
       refute bot.snake.alive?
       assert_nil bot.snapshot
-      assert_equal 1, arena.food.size
+      assert_in_delta 10, arena.food.sum { |item| item[4] }
       assert_equal bot.color, arena.food.first[5]
       Config::RESPAWN_TICKS.times { arena.step! }
       assert_equal 1, bot.generation

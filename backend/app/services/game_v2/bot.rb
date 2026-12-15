@@ -58,7 +58,7 @@ module GameV2
     def snapshot
       return unless snake&.alive?
 
-      { id: id, generation: generation, name: name, color: color, skin: @skin,
+      { id: id, generation: generation, name: name, role: profile, color: color, skin: @skin,
         angle: snake.angle.round(4), length: snake.body_length.round(2),
         mass: snake.mass.round(2), score: snake.score, boosting: snake.boosting,
         body: snake.body.map { |point| [point.x.round(1), point.y.round(1)] } }

@@ -2,15 +2,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SnapshotBuffer, RenderClock, PlayerPrediction, interpolate } from '../src/game-v2/motion.ts'
 import { traceBody } from '../src/game-v2/bodyCurve.ts'
-import { interpolateBots } from '../src/game-v2/bots.ts'
+import { botLabel, interpolateBots } from '../src/game-v2/bots.ts'
 
 test('bot movement and length interpolate only within one generation', () => {
   const first = snapshot(1)
   const second = snapshot(2)
-  first.bots = [{...first.snake, id: 1, generation: 1}]
+  first.bots = [{...first.snake, id: 1, generation: 1, role: 'cautious'}]
   second.bots = [{...second.snake, id: 1, generation: 1, length: 128.8, body: [...second.snake.body, [-118.4, 0]]}]
   const draw = time => interpolateBots([first, second], time, [0, 0], 800, 600)
   assert.ok(Math.abs(draw(75)[0].contour[0][0] - 7.8) < .001)
+  assert.equal(draw(75)[0].role, 'cautious')
   assert.equal(draw(75)[0].length, 127.4)
   second.bots[0].generation++
   assert.equal(draw(75)[0].contour[0][0], 5.2)
@@ -18,6 +19,17 @@ test('bot movement and length interpolate only within one generation', () => {
   second.bots = []
   assert.deepEqual(draw(100), [])
   assert.deepEqual(interpolateBots([first], 50, [2000, 2000], 800, 600), [])
+})
+
+test('bot label uses the server role and keeps older snapshots readable', () => {
+  const roles = [
+    ['aggressor', 'Агрессор', '#ff8585'], ['cautious', 'Осторожный', '#7dd3fc'],
+    ['gatherer', 'Собиратель', '#86efac'], ['explorer', 'Исследователь', '#d8a8ff'],
+  ]
+  for (const [role, title, color] of roles) {
+    assert.deepEqual(botLabel('Иней', role), { text: 'Иней · ' + title, color })
+  }
+  assert.equal(botLabel('Иней').text, 'Иней')
 })
 
 test('clips a rounded tail without changing the existing curve as length crosses a segment boundary', () => {
