@@ -2,6 +2,7 @@ require "redis"
 require "securerandom"
 require "digest/sha1"
 require "zlib"
+require "json"
 require_relative "config"
 
 module GameV2
@@ -63,17 +64,37 @@ module GameV2
     end
 
     def publish(token, snapshots)
-      fields = snapshots.flat_map do |id, tick, snapshot, finished|
+      fields = snapshots.flat_map do |id, tick, snapshot, finished, match_result|
         # На Windows с Redis в WSL крупная запись добавляла 30–45 мс.
         # Сжимаем готовый JSON один раз до публикации, HTTP по-прежнему отдаёт JSON.
         payload = snapshot.bytesize >= COMPRESS_FROM ? COMPRESSED + Zlib::Deflate.deflate(snapshot, Zlib::BEST_SPEED) : snapshot
-        [id, tick, payload, finished ? 1 : 0]
+        [id, tick, payload, finished ? 1 : 0, match_result ? JSON.generate(match_result) : ""]
       end
       result = execute("publish", token, *fields)
       raise LeaseLost if result.nil?
     end
 
+    def each_pending_result
+      @redis.hscan_each(results_key) do |id, entry|
+        owner, result = JSON.parse(entry)
+        yield id, owner, result
+      end
+    end
+
+    def pending_result?(user_id, id)
+      entry = @redis.hget(results_key, id)
+      entry && JSON.parse(entry).first == user_id.to_s
+    end
+
+    def acknowledge_result(id)
+      @redis.hdel(results_key, id)
+    end
+
     private
+
+    def results_key
+      "#{@prefix}results"
+    end
 
     def execute(operation, *arguments)
       keys = ["#{@prefix}runner", "#{@prefix}active"]

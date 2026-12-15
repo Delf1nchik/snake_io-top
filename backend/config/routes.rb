@@ -6,6 +6,7 @@ Rails.application.routes.draw do
       post "game/start", to: "game#start"
       post "game/:room_id/input", to: "game#input"
       get "game/:room_id/state", to: "game#state"
+      get "game/:room_id/result", to: "game#result"
       post "game/:room_id/leave", to: "game#leave"
     end
 

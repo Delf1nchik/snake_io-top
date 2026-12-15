@@ -4,6 +4,7 @@ export type User = {
   nickname: string
   xp: number
   coins: number
+  level: number
 }
 
 export type SessionResponse = {
@@ -19,6 +20,8 @@ export type MatchSummary = {
   kills: number
   max_mass: number
   played_at: string
+  xp_earned: number
+  coins_earned: number
 }
 
 export type ProfileResponse = {

@@ -32,8 +32,9 @@ bin/rails server
 
 ## GameV2
 
-Из каталога `backend` запустите Rails и Game Runner в двух терминалах PowerShell.
-Оба процесса используют `GAME_V2_REDIS_URL` (по умолчанию `redis://127.0.0.1:6379/0`).
+Из каталога `backend` примените миграции командой `bundle exec ruby bin/rails db:migrate`.
+Запустите Rails, Game Runner и обработчик итогов в отдельных терминалах PowerShell.
+Все три процесса используют `GAME_V2_REDIS_URL` (по умолчанию `redis://127.0.0.1:6379/0`).
 
 ```powershell
 bundle exec ruby bin/game_v2_runner
@@ -43,13 +44,21 @@ bundle exec ruby bin/game_v2_runner
 bundle exec ruby bin/rails server
 ```
 
+```powershell
+bundle exec ruby bin/game_v2_results
+```
+
+Обработчик итогов вызывает `RecordMatchJob` и подтверждает запись в очереди Redis после коммита PostgreSQL.
+Для сохранности ожидающих итогов при перезапуске Redis включите персистентность Redis.
+
 Для установленного Redis в Ubuntu WSL оставьте открытым терминал Ubuntu и проверьте `redis-cli ping` в нём.
 Game Runner выводит JSON-метрики каждые 10 секунд и останавливается по Ctrl+C. При перезапуске Runner активные матчи завершаются.
-Освободившаяся или завершённая комната доступна владельцу со статусом 410 до истечения TTL. Просроченная комната возвращает 404.
+Завершённая комната отдаёт последний снимок владельцу до истечения TTL или выхода из комнаты. Управление в ней возвращает HTTP 410.
 
 Используйте JWT в `Authorization: Bearer …`. `POST /api/v2/game/start` возвращает `room_id`.
 Под `/api/v2/game/:room_id` доступны `POST /input` с полями `angle` и `sequence`, `GET /state?after_tick=N` и `POST /leave`.
 Первый снимок можно запросить без `after_tick`. HTTP 204 означает, что нового снимка пока нет. Время снимка `time_ms` отсчитывается от начала симуляции комнаты.
+Метод `GET /result` возвращает сохранённый результат и начисленные награды владельцу комнаты. HTTP 202 означает, что итог ожидает записи.
 
 Для тестов с реальным Redis задайте `GAME_V2_REDIS_TEST_URL` и запустите `bundle exec ruby bin/rails test test/integration/api_v2_game_flow_test.rb`.
 Для HTTP-замера задайте `GAME_V2_TOKEN` с JWT отдельного тестового пользователя без активной комнаты и выполните `ruby benchmark/game_v2_http.rb`.

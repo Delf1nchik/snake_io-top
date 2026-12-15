@@ -12,6 +12,7 @@ export type Snapshot = {
   food: [number, number, number][]
   food_radius: number
   score: number
+  result?: { score: number; kills: number; max_mass: number; played_at: string } | null
   death_reason: 'wall' | 'body_collision' | 'head_collision' | null
   boost_multiplier: number
   min_mass: number

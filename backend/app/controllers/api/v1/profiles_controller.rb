@@ -14,15 +14,7 @@ module Api
             best_mass: matches.maximum(:max_mass) || 0,
             total_kills: matches.sum(:kills)
           },
-          recent_matches: matches.limit(10).map do |match|
-            {
-              id: match.id,
-              score: match.score,
-              kills: match.kills,
-              max_mass: match.max_mass,
-              played_at: match.played_at.iso8601
-            }
-          end
+          recent_matches: matches.limit(10).map(&:summary)
         }
       end
     end

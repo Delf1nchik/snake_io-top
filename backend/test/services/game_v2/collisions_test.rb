@@ -25,6 +25,7 @@ module GameV2
         arena.step!
         assert_equal :body_collision, attacker.death_reason
         assert defender.alive?
+        assert_equal 1, defender.kills
       end
     end
 
@@ -36,6 +37,71 @@ module GameV2
       assert_operator Math.hypot(player.head.x - other.head.x, player.head.y - other.head.y), :>, 22
       assert_equal :head_collision, player.death_reason
       assert_equal :head_collision, other.death_reason
+    end
+
+    def test_swept_head_tangent_at_full_radius
+      [22.0, 22.001].each do |gap|
+        player = Snake.new(x: 500, y: 500)
+        bot = Snake.new(x: 508, y: 500 + gap, angle: Math::PI)
+        Arena.new(snakes: [player, bot], food_count: 0).step!(boost: true)
+        if gap == 22.0
+          assert_equal :head_collision, player.death_reason
+          assert_equal :head_collision, bot.death_reason
+        else
+          assert player.alive?
+          assert bot.alive?
+        end
+      end
+    end
+
+    def test_neck_contact_precedes_head_contact_in_the_same_tick
+      [false, true].each do |reverse|
+        player = Snake.new(x: 500, y: 500)
+        bot = Snake.new(x: 494.48, y: 522.78, angle: -1.917)
+        snakes = reverse ? [bot, player] : [player, bot]
+        previous = snakes.to_h { |snake| [snake, snake.body.map(&:to_a)] }
+        snakes.each(&:step!)
+        assert_equal({ bot => :body_collision }, Collisions.new(previous).resolve)
+      end
+    end
+
+    def test_player_dies_on_the_bots_neck_during_boost
+      player = Snake.new(x: 501, y: 528, angle: -Math::PI / 2)
+      bot = Snake.new(x: 514, y: 500)
+      arena = Arena.new(snakes: [player, bot], food_count: 0)
+      arena.step!(boost: true)
+      assert_equal :body_collision, player.death_reason
+      assert bot.alive?
+    end
+
+    def test_neck_contact_does_not_cancel_an_independent_simultaneous_head_impact
+      player = Snake.new(x: 500, y: 500)
+      bot = Snake.new(x: 486, y: 522, angle: -Math::PI / 2)
+      opponent = Snake.new(x: 522, y: 500, angle: Math::PI)
+      arena = Arena.new(snakes: [player, bot, opponent], food_count: 0)
+      arena.step!
+      assert_equal :head_collision, player.death_reason
+      assert_equal :head_collision, opponent.death_reason
+      assert_equal :body_collision, bot.death_reason
+    end
+
+    def test_close_parallel_trajectories_keep_the_visible_gap
+      player = Snake.new(x: 500, y: 500)
+      bot = Snake.new(x: 480, y: 522.005)
+      arena = Arena.new(snakes: [player, bot], food_count: 0)
+      20.times { arena.step! }
+      assert player.alive?
+      assert bot.alive?
+    end
+
+    def test_body_tangent_and_near_miss_at_the_head_radius
+      # Вращающийся отрезок имеет касание только при t = 0.5,
+      # его концы при этом находятся за пределами круга.
+      a = [[6.0, 24.0], [-14.0, 20.0]]
+      b = [[14.0, 20.0], [-6.0, 24.0]]
+      assert_in_delta 0.5, SweptContact.capsule(a, b, 22), 1e-6
+      a, b = [a, b].map { |motion| motion.map { |x, y| [x, y + 0.0001] } }
+      assert_nil SweptContact.capsule(a, b, 22)
     end
 
     def test_spawn_fits_inside_and_avoids_existing_body

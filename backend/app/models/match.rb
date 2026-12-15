@@ -8,4 +8,13 @@ class Match < ApplicationRecord
   def experience_reward
     [score.to_i / 10, 1].max
   end
+
+  def coin_reward
+    score.to_i / 10
+  end
+
+  def summary
+    { id:, score:, kills:, max_mass:, played_at: played_at.iso8601,
+      xp_earned: xp_earned || experience_reward, coins_earned: coins_earned || 0 }
+  end
 end

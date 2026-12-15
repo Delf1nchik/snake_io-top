@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_12_07_200200) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_15_200000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -23,6 +23,8 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_07_200200) do
     t.datetime "played_at", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "xp_earned"
+    t.integer "coins_earned"
     t.index ["game_uid"], name: "index_matches_on_game_uid", unique: true
     t.index ["user_id", "played_at"], name: "index_matches_on_user_id_and_played_at"
     t.index ["user_id"], name: "index_matches_on_user_id"

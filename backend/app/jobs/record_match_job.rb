@@ -13,11 +13,11 @@ class RecordMatchJob < ApplicationJob
     game_uid = result.fetch("game_uid")
     played_at = Time.iso8601(result.fetch("played_at"))
 
-    User.transaction do
+    User.transaction(requires_new: true) do
       user.lock!
       next if Match.exists?(game_uid: game_uid)
 
-      match = Match.create!(
+      match = Match.new(
         user: user,
         game_uid: game_uid,
         score: score,
@@ -25,7 +25,10 @@ class RecordMatchJob < ApplicationJob
         max_mass: max_mass,
         played_at: played_at
       )
-      user.award_match_xp!(match)
+      match.xp_earned = match.experience_reward
+      match.coins_earned = result["game_version"] == 2 ? match.coin_reward : 0
+      match.save!
+      user.award_match_progress!(match)
     end
   rescue ActiveRecord::RecordNotUnique
     # Уникальный game_uid защищает начисление XP от повторной доставки задания.

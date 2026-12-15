@@ -1,4 +1,5 @@
 require "json"
+require "time"
 require_relative "arena"
 require_relative "scheduler"
 require_relative "redis_store"
@@ -79,18 +80,23 @@ module GameV2
         ai += arena.ai_seconds
         physics += before_json - before_step - arena.ai_seconds
         body = arena.snake.body.map { |point| [point.x, point.y] }
+        result = unless arena.snake.alive?
+          { game_uid: id, game_version: 2, score: arena.score, kills: arena.snake.kills,
+            max_mass: arena.snake.max_mass.to_i, played_at: Time.now.utc.iso8601(3) }
+        end
         snapshot = JSON.generate(room_id: id, tick: arena.tick, bots: arena.bots.filter_map(&:snapshot),
           time_ms: arena.tick * Scheduler::STEP_NS / 1_000_000, ack_sequence: Integer(sequence),
           width: Config::MAP_WIDTH, height: Config::MAP_HEIGHT,
           food: arena.food, food_radius: Config::FOOD_RADIUS, score: arena.score,
           death_reason: arena.snake.death_reason, tail_growth_rate: Config::TAIL_GROWTH_PER_SECOND,
+          result: result,
           boost_multiplier: Config::BOOST_MULTIPLIER, min_mass: Config::MIN_MASS,
           boost_cost: Config::BOOST_MASS_PER_SECOND, max_segments: Config::MAX_SEGMENTS,
           segment_spacing: Config::SEGMENT_SPACING,
           snake: { angle: arena.snake.angle, radius: Config::BODY_RADIUS, body: body,
             mass: arena.snake.mass.round(3), boosting: arena.snake.boosting, length: arena.snake.body_length })
         json += monotonic - before_json
-        [id, arena.tick, snapshot, !arena.snake.alive?]
+        [id, arena.tick, snapshot, !arena.snake.alive?, result]
       end
       before_publish = monotonic
       @store.publish(@token, snapshots) unless snapshots.empty?

@@ -1,4 +1,24 @@
 import type { Snapshot } from './motion.ts'
+import type { MatchSummary } from '../types'
+
+const gameApi = (import.meta.env.VITE_API_URL ?? '/api/v1').replace(/\/v1\/?$/, '/v2/game')
+
+export async function waitForMatchResult(room: string, token: string): Promise<MatchSummary> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(gameApi + '/' + room + '/result', {
+        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(2500),
+      })
+      if (response.status === 200) return await response.json()
+      throw response.status
+    } catch (error) {
+      if (attempt === 30 || !(error === 202 || Number(error) >= 500 || error instanceof Error)) throw error
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+  }
+}
 
 export class InputController {
   angle?: number
@@ -39,7 +59,6 @@ export class InputController {
 }
 
 export class HttpTransport {
-  private root = (import.meta.env.VITE_API_URL ?? '/api/v1').replace(/\/v1\/?$/, '/v2/game')
   private headers: Headers
   private signal: AbortSignal
   room = ''
@@ -50,7 +69,7 @@ export class HttpTransport {
   }
 
   private async request(path: string, body?: object) {
-    const response = await fetch(this.root + path, {
+    const response = await fetch(gameApi + path, {
       method: body ? 'POST' : 'GET', headers: this.headers,
       body: body && JSON.stringify(body), cache: 'no-store',
       signal: AbortSignal.any([this.signal, AbortSignal.timeout(2500)]),
@@ -71,7 +90,7 @@ export class HttpTransport {
 
   leave() {
     if (!this.room) return
-    void fetch(this.root + '/' + this.room + '/leave', {
+    void fetch(gameApi + '/' + this.room + '/leave', {
       method: 'POST', headers: this.headers, keepalive: true, signal: AbortSignal.timeout(2500),
     }).catch(() => {})
   }

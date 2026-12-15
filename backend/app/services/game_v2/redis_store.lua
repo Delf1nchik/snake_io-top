@@ -31,7 +31,7 @@ if operation == 'release' or operation == 'rooms' or operation == 'publish' then
     return result
   end
 
-  for i = 6, #ARGV, 4 do
+  for i = 6, #ARGV, 5 do
     local id = ARGV[i]
     local room = prefix .. 'room:' .. id
     if redis.call('HGET', room, 'generation') == generation
@@ -42,7 +42,12 @@ if operation == 'release' or operation == 'rooms' or operation == 'publish' then
         redis.call('HSET', room, 'finished', '1')
         redis.call('ZREM', active, id)
         redis.call('EXPIRE', room, ttl)
-        local user_key = prefix .. 'user:' .. redis.call('HGET', room, 'owner')
+        local owner = redis.call('HGET', room, 'owner')
+        local user_key = prefix .. 'user:' .. owner
+        -- Итог ставится в очередь в той же операции, что и финальный снимок.
+        if ARGV[i + 4] ~= '' then
+          redis.call('HSET', prefix .. 'results', id, cjson.encode({owner, cjson.decode(ARGV[i + 4])}))
+        end
         if redis.call('GET', user_key) == id then redis.call('DEL', user_key) end
       end
     end
@@ -78,7 +83,8 @@ if redis.call('HGET', room, 'left') then
   if operation == 'leave' then return {'ok'} end
   return {'ended'}
 end
-if redis.call('HGET', room, 'generation') ~= generation then return {'ended'} end
+local finished = redis.call('HEXISTS', room, 'finished') == 1
+if not finished and redis.call('HGET', room, 'generation') ~= generation then return {'ended'} end
 
 if operation == 'leave' then
   redis.call('HSET', room, 'left', '1')
@@ -89,7 +95,7 @@ if operation == 'leave' then
   return {'ok'}
 end
 
-if redis.call('HEXISTS', room, 'finished') == 1 then
+if finished then
   if operation == 'state' then
     local tick = redis.call('HGET', room, 'tick')
     if tonumber(tick) > tonumber(ARGV[7]) then return {'ok', redis.call('HGET', room, 'snapshot')} end

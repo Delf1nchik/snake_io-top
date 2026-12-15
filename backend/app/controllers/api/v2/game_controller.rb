@@ -40,6 +40,20 @@ module Api
         respond_to_result(store.leave(current_user.id, params[:room_id]))
       end
 
+      def result
+        matches = current_user.matches
+        game_uid = params[:room_id]
+        match = matches.find_by(game_uid: game_uid)
+        return render json: match.summary if match
+        return render json: { pending: true }, status: :accepted if store.pending_result?(current_user.id, game_uid)
+
+        # Обработчик мог сохранить матч между чтениями и уже удалить его из Redis.
+        match = matches.find_by(game_uid: game_uid)
+        return render json: match.summary if match
+
+        head :not_found
+      end
+
       private
 
       def store

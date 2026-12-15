@@ -67,7 +67,7 @@ module GameV2
           accelerating = entrant.equal?(snake) ? boost : @controllers[entrant]&.boost
           entrant.step!(boost: !!accelerating)
         end
-        deaths = Collisions.new(previous).resolve
+        deaths = Collisions.new(previous).resolve(&:credit_kill!)
         living.each { |entrant| collect_food(entrant, *previous.fetch(entrant).first, grid) unless deaths.key?(entrant) }
         living.each { |entrant| kill(entrant, deaths[entrant]) if deaths[entrant] }
       end

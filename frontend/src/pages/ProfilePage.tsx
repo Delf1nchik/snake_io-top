@@ -49,6 +49,7 @@ export function ProfilePage() {
       </div>
 
       <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Уровень" value={user.level} />
         <Stat label="Опыт" value={user.xp} />
         <Stat label="Монеты" value={user.coins} />
         <Stat label="Матчи" value={statistics.games_played} />
@@ -69,13 +70,15 @@ export function ProfilePage() {
         ) : (
           <div className="mt-4 space-y-2">
             {matches.map((match) => (
-              <article key={match.id} className="grid grid-cols-2 gap-2 rounded-2xl border border-white/8 bg-black/15 px-4 py-3 sm:grid-cols-5 sm:items-center">
+              <article key={match.id} className="grid grid-cols-2 gap-2 rounded-2xl border border-white/8 bg-black/15 px-4 py-3 sm:grid-cols-6 sm:items-center">
                 <span className="col-span-2 text-xs text-lime-100/45 sm:col-span-1">
                   {dateFormatter.format(new Date(match.played_at))}
                 </span>
                 <Metric label="Счёт" value={match.score} />
                 <Metric label="Макс. масса" value={match.max_mass} />
                 <Metric label="Убийства" value={match.kills} />
+                <Metric label="XP" value={match.xp_earned} />
+                <Metric label="Монеты" value={match.coins_earned} />
               </article>
             ))}
           </div>

@@ -18,7 +18,7 @@ class User < ApplicationRecord
   validates :xp, :coins, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
 
   def public_json
-    { id:, email:, nickname:, xp:, coins: }
+    { id:, email:, nickname:, xp:, coins:, level: }
   end
 
   # Все выданные JWT содержат текущую session_version. После инкремента они больше не принимаются.
@@ -26,11 +26,23 @@ class User < ApplicationRecord
     increment!(:session_version)
   end
 
+  def level
+    1 + xp / 100
+  end
+
+  def award_match_progress!(match)
+    apply_match_progress!(match.xp_earned, match.coins_earned)
+  end
+
   def award_match_xp!(match)
-    update!(xp: xp + match.experience_reward)
+    apply_match_progress!(match.experience_reward, 0)
   end
 
   private
+
+  def apply_match_progress!(experience, earned_coins)
+    update!(xp: xp + experience, coins: coins + earned_coins)
+  end
 
   def normalize_credentials
     self.email = email.to_s.strip.downcase

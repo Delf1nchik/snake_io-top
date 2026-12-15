@@ -1,0 +1,16 @@
+#!/usr/bin/env ruby
+require_relative "../config/environment"
+
+stopping = false
+Signal.trap("INT") { stopping = true }
+Signal.trap("TERM") { stopping = true }
+worker = GameV2::ResultsWorker.new
+
+until stopping
+  begin
+    worker.drain(stopping: -> { stopping })
+  rescue Redis::BaseError => error
+    Rails.logger.error("GameV2: очередь итогов недоступна (#{error.class})")
+  end
+  sleep 1 unless stopping
+end

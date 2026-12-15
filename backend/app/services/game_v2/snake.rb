@@ -10,12 +10,14 @@ module GameV2
     # Для интерполяции хвоста нужна ещё одна точка за последним сегментом.
     HISTORY_SIZE = ((Config::MAX_SEGMENTS - 1) * Config::SEGMENT_SPACING / STEP_DISTANCE).ceil + 1
 
-    attr_reader :body, :angle, :target_angle, :mass, :boosting, :body_length, :death_reason
+    attr_reader :body, :angle, :target_angle, :mass, :boosting, :body_length, :death_reason, :kills, :max_mass
 
     def initialize(x:, y:, angle: 0.0)
       self.target_angle = angle
       @angle = target_angle
       @mass = Config::INITIAL_MASS
+      @max_mass = @mass
+      @kills = 0
       @boosting = false
       @distance = 0.0
       @body_length = (Config::INITIAL_LENGTH - 1) * Config::SEGMENT_SPACING
@@ -46,7 +48,12 @@ module GameV2
 
     def eat!
       @mass += Config::FOOD_MASS
+      @max_mass = [@max_mass, @mass].max
       @score = score + Config::FOOD_SCORE
+    end
+
+    def credit_kill!
+      @kills += 1
     end
 
     def score

@@ -184,6 +184,68 @@ class ApiV2GameFlowTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "runner results survive a worker failure, update the profile and stay private" do
+    player = GameV2::Snake.new(x: 3186, y: 1200)
+    12.times { player.eat! }
+    arena = GameV2::Arena.new(snakes: [player], food_count: 0)
+    now = 0
+    scheduler = GameV2::Scheduler.new(clock: -> { now }, wait: ->(deadline) { now = deadline })
+    runner = GameV2::Runner.new(store: @store, scheduler: scheduler)
+    calls = 0
+    id = nil
+    GameV2::Arena.stub(:new, arena) do
+      runner.run do
+        calls += 1
+        _, id = @store.start(@owner.id) if calls == 1
+        calls > 1
+      end
+    end
+    worker = GameV2::ResultsWorker.new(store: @store)
+    path = "/api/v2/game/#{id}/result"
+    GameV2::RedisStore.stub(:shared, @store) do
+      get "/api/v2/game/#{id}/state", headers: @headers
+      assert_response :ok
+      assert_equal 44, response.parsed_body.fetch("result").fetch("max_mass")
+      get path, headers: @headers
+      assert_response :accepted
+      other = create_user(email: "other@example.test", nickname: "Other")
+      get path, headers: auth_headers_for(other)
+      assert_response :not_found
+
+      post "/api/v2/game/#{id}/leave", headers: @headers
+      assert_response :no_content
+      failure = ->(*) { raise ActiveRecord::ConnectionNotEstablished }
+      RecordMatchJob.stub(:perform_now, failure) { worker.drain }
+      assert @store.pending_result?(@owner.id, id)
+      assert_not @owner.matches.exists?
+      2.times { worker.drain }
+      assert_not @store.pending_result?(@owner.id, id)
+
+      get path, headers: @headers
+      assert_response :ok
+      assert_equal [12, 0, 44, 1, 1], response.parsed_body.values_at("score", "kills", "max_mass", "xp_earned", "coins_earned")
+      get "/api/v1/profile", headers: @headers
+      assert_response :ok
+      assert_equal [1, 1, 1], response.parsed_body.fetch("user").values_at("xp", "coins", "level")
+      assert_equal 1, response.parsed_body.fetch("statistics").fetch("games_played")
+      assert_equal 12, response.parsed_body.fetch("recent_matches").sole.fetch("score")
+      get path, headers: auth_headers_for(other)
+      assert_response :not_found
+    end
+  end
+
+  test "leaving or losing the runner cannot queue a technical result" do
+    assert @store.acquire("runner")
+    _, id = @store.start(@owner.id)
+    assert_equal "ok", @store.leave(@owner.id, id)
+    @store.publish("runner", [[id, 1, "{}", true, { game_uid: id }]])
+    assert_not @store.pending_result?(@owner.id, id)
+    _, abandoned = @store.start(@owner.id)
+    @store.release("runner")
+    assert_equal ["ended"], @store.state(@owner.id, abandoned, 0)
+    assert_not @store.pending_result?(@owner.id, abandoned)
+  end
+
   private
 
   def start_room
