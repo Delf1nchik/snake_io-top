@@ -14,7 +14,16 @@ module Api
 
       def destroy
         current_user.end_session!
+        disconnect_live_sessions
         head :no_content
+      end
+
+      private
+
+      def disconnect_live_sessions
+        ActionCable.server.remote_connections.where(current_user: current_user).disconnect(reconnect: false)
+      rescue Redis::BaseError => error
+        Rails.logger.warn("Action Cable: не удалось закрыть подключения (#{error.class})")
       end
     end
   end

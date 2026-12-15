@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuthStore } from './store/authStore'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
+import { LeaderboardPage } from './pages/LeaderboardPage'
 import { GamePage } from './pages/GamePage'
 import { GameV2Page } from './pages/GameV2Page'
 import { ProfilePage } from './pages/ProfilePage'
@@ -25,6 +26,7 @@ export default function App() {
             <Route path="/game" element={<AuthenticatedOnly><GamePage /></AuthenticatedOnly>} />
             <Route path="/game-v2" element={<AuthenticatedOnly><GameV2Page /></AuthenticatedOnly>} />
             <Route path="/profile" element={<AuthenticatedOnly><ProfilePage /></AuthenticatedOnly>} />
+            <Route path="/leaderboard" element={<AuthenticatedOnly><LeaderboardPage /></AuthenticatedOnly>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

@@ -15,6 +15,7 @@ Rails.application.routes.draw do
       post "auth/login", to: "sessions#create"
       delete "auth/logout", to: "sessions#destroy"
       get "profile", to: "profiles#show"
+      get "leaderboard", to: "leaderboard#index"
       post "game/start", to: "game#start"
       post "game/input", to: "game#input"
       get "game/state", to: "game#state"

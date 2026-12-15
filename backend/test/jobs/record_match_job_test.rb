@@ -1,12 +1,16 @@
 require "test_helper"
 
 class RecordMatchJobTest < ActiveSupport::TestCase
+  include ActionCable::TestHelper
   test "persists the match and awards XP once" do
     user = create_user
     result = match_result(game_uid: "job-match", score: 120)
 
-    RecordMatchJob.perform_now(user.id, result)
-    RecordMatchJob.perform_now(user.id, result)
+    assert_broadcast_on Leaderboard::STREAM,
+      { id: user.id, nickname: user.nickname, level: 1, best_score: 120, total_kills: 2 } do
+      RecordMatchJob.perform_now(user.id, result)
+    end
+    assert_no_broadcasts(Leaderboard::STREAM) { RecordMatchJob.perform_now(user.id, result) }
 
     assert_equal 1, Match.where(game_uid: "job-match").count
     assert_equal 12, user.reload.xp
@@ -32,7 +36,9 @@ class RecordMatchJobTest < ActiveSupport::TestCase
 
     User.stub(:find_by, user) do
       user.stub(:award_match_progress!, failure) do
-        assert_raises(ActiveRecord::RecordInvalid) { RecordMatchJob.perform_now(user.id, result) }
+        assert_no_broadcasts Leaderboard::STREAM do
+          assert_raises(ActiveRecord::RecordInvalid) { RecordMatchJob.perform_now(user.id, result) }
+        end
       end
     end
     assert_not Match.exists?(game_uid: "v2-rollback")

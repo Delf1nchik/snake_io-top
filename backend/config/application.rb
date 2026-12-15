@@ -39,6 +39,9 @@ module Backend
     config.i18n.default_locale = :ru
     config.i18n.available_locales = %i[ru en]
     config.i18n.fallbacks = [:en]
+    development_origins = Rails.env.development? ? "http://localhost:5173,http://127.0.0.1:5173" : ""
+    config.action_cable.allowed_request_origins =
+      ENV.fetch("ACTION_CABLE_ALLOWED_ORIGINS", development_origins).split(",").map(&:strip)
     config.active_job.queue_adapter = if Rails.env.development?
       ENV.fetch("ACTIVE_JOB_QUEUE_ADAPTER", "async").to_sym
     elsif Rails.env.test?

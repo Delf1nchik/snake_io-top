@@ -63,6 +63,9 @@ export function HomePage() {
             >
               Профиль и статистика
             </Link>
+            <Link to="/leaderboard" className="rounded-xl border border-lime-200/20 px-4 py-2.5 text-sm font-semibold text-lime-50 hover:bg-white/5">
+              Таблица лидеров
+            </Link>
             <span className="text-xs text-lime-100/40">Сессия сохраняется после обновления страницы.</span>
           </div>
           {profile.isError ? <p className="mt-3 text-sm text-rose-300">Не удалось загрузить статистику.</p> : null}

@@ -15,6 +15,16 @@ class JsonWebToken
     JWT.decode(token, secret, true, { algorithm: ALGORITHM }).first
   end
 
+  def self.authenticate(token)
+    return if token.blank?
+
+    payload = decode(token)
+    user = User.find_by(id: payload["sub"], session_version: payload["ver"])
+    [user, payload.fetch("exp")] if user
+  rescue JWT::DecodeError, KeyError
+    nil
+  end
+
   def self.secret
     Rails.application.secret_key_base
   end
