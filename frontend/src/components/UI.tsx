@@ -13,6 +13,10 @@ export function Back() {
   return <Link className="btn secondary" to="/">← Главное меню</Link>
 }
 
+export function CoinBalance({ coins }: { coins?: number }) {
+  return <b className="balance">{coins ?? '—'} монет</b>
+}
+
 export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
   return <p role={error ? 'alert' : 'status'} className={'notice ' + (error ? 'error' : '')}>{children}</p>
 }

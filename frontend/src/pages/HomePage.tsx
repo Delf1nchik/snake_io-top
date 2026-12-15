@@ -1,4 +1,5 @@
 import { Button, Card, Notice } from '../components/UI'
+import { LevelProgress, LobbyNavigation } from '../components/LobbyNavigation'
 import { SnakePreview } from '../components/SnakePreview'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -41,8 +42,7 @@ export function HomePage() {
         <p className="eyebrow">Арена · 20 соперников</p>
         <h1>{user ? user.nickname : 'Snake.io'}</h1>
         {user ? <>
-          <p>Уровень {user.level}　·　{user.xp % 100} / 100 XP</p>
-          <progress value={user.xp % 100} max="100" aria-label="Опыт до следующего уровня"/>
+          <LevelProgress user={user}/>
           <Link className="btn play" to="/game-v2">▶　Играть</Link>
         </> : <>
           <p>Собирай еду, обходи соперников и расти.</p>
@@ -56,11 +56,7 @@ export function HomePage() {
     </div>
     {user && <>
       {profile.data && <p className="text-sm text-slate-300">Всего {user.xp} XP　·　Рекорд массы {profile.data.statistics.best_mass}</p>}
-      <nav className="tiles">
-        <Link to="/profile"><small>Матчи · {profile.data?.statistics.games_played ?? '—'}</small>Профиль ↗</Link>
-        <Link to="/shop"><small className="balance">{user.coins} монет</small>Магазин ↗</Link>
-        <Link to="/leaderboard"><small>Топ-20</small>Таблица лидеров ↗</Link>
-      </nav>
+      <LobbyNavigation matches={profile.data?.statistics.games_played} coins={user.coins}/>
       <div className="flex justify-between gap-4 items-center flex-wrap mt-6 text-xs text-slate-400">
         <span>Мышь — поворот　·　ЛКМ или пробел — ускорение</span>
         <Button className="secondary" disabled={mutation.isPending} onClick={() => mutation.mutate()}>Выйти из аккаунта</Button>
@@ -68,5 +64,8 @@ export function HomePage() {
       {profile.isError && <Notice error>Не удалось загрузить статистику</Notice>}
       {logoutError && <Notice error>{logoutError}</Notice>}
     </>}
+    <footer className="mt-6 border-t border-white/10 pt-4 text-sm">
+      <Link to="/ui-kit" className="text-lime-300 hover:text-lime-200">UI Kit</Link>
+    </footer>
   </Card>
 }

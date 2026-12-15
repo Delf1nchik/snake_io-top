@@ -1,3 +1,4 @@
+import { HudStat } from '../components/GameHud'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -265,14 +266,5 @@ export function GamePage() {
         ) : null}
       </div>
     </section>
-  )
-}
-
-function HudStat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-[#101810]/85 px-3 py-2 backdrop-blur">
-      <dt className="text-[9px] text-lime-100/50">{label}</dt>
-      <dd className="mt-0.5 text-sm font-bold tabular-nums text-lime-50">{value.toLocaleString('ru-RU')}</dd>
-    </div>
   )
 }

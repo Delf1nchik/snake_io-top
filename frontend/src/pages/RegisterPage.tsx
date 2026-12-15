@@ -1,11 +1,9 @@
-import { Button, Notice } from '../components/UI'
+import { RegisterForm } from '../components/AuthForms'
 import { useMutation } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { register } from '../api/auth'
 import { ApiError } from '../api/client'
-import { AuthCard } from '../components/AuthCard'
-import { TextField } from '../components/TextField'
 import { useAuthStore } from '../store/authStore'
 import type { FieldErrors } from '../types'
 
@@ -47,69 +45,6 @@ export function RegisterPage() {
     })
   }
 
-  return (
-    <AuthCard
-      title="Регистрация"
-      subtitle="Ник будет виден в игре. Пароль — от 6 символов."
-      footer={
-        <>
-          Уже есть аккаунт?{' '}
-          <Link to="/login" className="text-lime-300 hover:text-lime-200">
-            Войти
-          </Link>
-        </>
-      }
-    >
-      <form className="space-y-4" onSubmit={onSubmit}>
-        <TextField
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          error={fieldErrors.email?.[0]}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-        <TextField
-          label="Ник"
-          name="nickname"
-          autoComplete="username"
-          required
-          minLength={3}
-          maxLength={20}
-          value={nickname}
-          error={fieldErrors.nickname?.[0]}
-          onChange={(event) => setNickname(event.target.value)}
-        />
-        <TextField
-          label="Пароль"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={6}
-          value={password}
-          error={fieldErrors.password?.[0]}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <TextField
-          label="Пароль ещё раз"
-          name="password_confirmation"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={6}
-          value={passwordConfirmation}
-          error={fieldErrors.password_confirmation?.[0]}
-          onChange={(event) => setPasswordConfirmation(event.target.value)}
-        />
-        {formError ? <Notice error>{formError}</Notice> : null}
-        {fieldErrors.base?.[0] ? <p className="text-sm text-rose-300">{fieldErrors.base[0]}</p> : null}
-        <Button type="submit" disabled={mutation.isPending} className="w-full">
-          {mutation.isPending ? 'Создаём…' : 'Создать аккаунт'}
-        </Button>
-      </form>
-    </AuthCard>
-  )
+  return <RegisterForm email={email} setEmail={setEmail} nickname={nickname} setNickname={setNickname} password={password} setPassword={setPassword} passwordConfirmation={passwordConfirmation} setPasswordConfirmation={setPasswordConfirmation}
+    onSubmit={onSubmit} pending={mutation.isPending} fieldErrors={fieldErrors} formError={formError} />
 }

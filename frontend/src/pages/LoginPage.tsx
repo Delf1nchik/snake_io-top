@@ -1,11 +1,9 @@
-import { Button, Notice } from '../components/UI'
+import { LoginForm } from '../components/AuthForms'
 import { useMutation } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { login } from '../api/auth'
 import { ApiError } from '../api/client'
-import { AuthCard } from '../components/AuthCard'
-import { TextField } from '../components/TextField'
 import { useAuthStore } from '../store/authStore'
 import type { FieldErrors } from '../types'
 
@@ -40,46 +38,6 @@ export function LoginPage() {
     mutation.mutate({ email, password })
   }
 
-  return (
-    <AuthCard
-      title="Вход"
-      subtitle="Сессия останется после обновления страницы."
-      footer={
-        <>
-          Нет аккаунта?{' '}
-          <Link to="/register" className="text-lime-300 hover:text-lime-200">
-            Регистрация
-          </Link>
-        </>
-      }
-    >
-      <form className="space-y-4" onSubmit={onSubmit}>
-        <TextField
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          error={fieldErrors.email?.[0]}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-        <TextField
-          label="Пароль"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          minLength={6}
-          value={password}
-          error={fieldErrors.password?.[0]}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        {formError ? <Notice error>{formError}</Notice> : null}
-        <Button type="submit" disabled={mutation.isPending} className="w-full">
-          {mutation.isPending ? 'Входим…' : 'Войти'}
-        </Button>
-      </form>
-    </AuthCard>
-  )
+  return <LoginForm email={email} setEmail={setEmail} password={password} setPassword={setPassword}
+    onSubmit={onSubmit} pending={mutation.isPending} fieldErrors={fieldErrors} formError={formError} />
 }

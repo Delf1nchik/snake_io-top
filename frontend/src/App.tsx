@@ -9,6 +9,7 @@ import { GamePage } from './pages/GamePage'
 import { GameV2Page } from './pages/GameV2Page'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
+import { UiKitPage } from './pages/UiKitPage'
 
 export default function App() {
   return (
@@ -21,6 +22,7 @@ export default function App() {
         <main className="flex flex-1 items-start justify-center">
           <Routes>
             <Route path="/" element={<HomePage />} />
+            <Route path="/ui-kit" element={<UiKitPage />} />
             <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
             <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
             <Route path="/game" element={<AuthenticatedOnly><GamePage /></AuthenticatedOnly>} />
