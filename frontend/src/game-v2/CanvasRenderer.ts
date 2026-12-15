@@ -1,3 +1,5 @@
+import { FoodRenderer } from './food.ts'
+import { paintBody, tailColor } from './skin.ts'
 import type { PlayerPrediction, Point, Snapshot } from './motion.ts'
 import { traceBody } from './bodyCurve.ts'
 import { interpolateBots } from './bots.ts'
@@ -12,6 +14,16 @@ export class Camera {
 }
 
 export class CanvasRenderer {
+  private head = '#a3e635'
+  private tail = tailColor(this.head)
+  private food = new FoodRenderer()
+  private pattern?: string
+  set skin({ color, name }: { color: string; name?: string }) {
+    this.pattern = name
+    this.head = color
+    this.tail = tailColor(color)
+  }
+
   camera = new Camera()
   private context: CanvasRenderingContext2D
 
@@ -35,7 +47,7 @@ export class CanvasRenderer {
     ctx.fillStyle = '#090f18'
     ctx.fillRect(0, 0, w, h)
     ctx.translate(w / 2 - x, h / 2 - y)
-    ctx.fillStyle = '#111e2c'
+    ctx.fillStyle = '#0e1625'
     ctx.fillRect(0, 0, map.width, map.height)
     ctx.beginPath()
     for (let i = 0; i <= map.width; i += 48) {
@@ -47,45 +59,35 @@ export class CanvasRenderer {
       ctx.lineTo(map.width, i)
     }
     ctx.lineWidth = 1
-    ctx.strokeStyle = '#1c3041'
+    ctx.strokeStyle = '#17253a'
     ctx.stroke()
     ctx.strokeStyle = '#ff9276'
     ctx.lineWidth = 4
     ctx.strokeRect(0, 0, map.width, map.height)
 
-    const foodRadius = map.food_radius
-    ctx.fillStyle = '#ffc66f'
-    ctx.beginPath()
-    for (const [, fx, fy] of map.food) {
-      if (Math.abs(fx - x) > w / 2 + foodRadius || Math.abs(fy - y) > h / 2 + foodRadius) continue
-      ctx.moveTo(fx + foodRadius, fy)
-      ctx.arc(fx, fy, foodRadius, 0, Math.PI * 2)
-    }
-    ctx.fill()
+    this.food.draw(ctx, map, this.head, x, y, w, h)
 
     for (const bot of interpolateBots(frames, time, player.body[0], w, h)) {
-      this.drawSnake(bot.contour, bot.angle, bot.length, map, bot.color)
+      this.drawSnake(bot.contour, bot.angle, bot.length, map, bot.color, bot.skin)
       ctx.fillStyle = '#e2e8f0'
       ctx.font = '12px system-ui'
       ctx.textAlign = 'center'
       ctx.fillText(bot.name, bot.contour[0][0], bot.contour[0][1] - 18)
     }
+    if (map.death_reason) return
     const tail = player.body.at(-1)!
     const gradient = ctx.createLinearGradient(...tail, x, y)
-    gradient.addColorStop(0, '#13a697')
-    gradient.addColorStop(1, '#83ffba')
-    this.drawSnake(player.contour, player.angle, player.visibleLength, map, gradient)
+    gradient.addColorStop(0, this.tail)
+    gradient.addColorStop(1, this.head)
+    this.drawSnake(player.contour, player.angle, player.visibleLength, map, this.head, this.pattern, gradient)
   }
 
-  private drawSnake(points: Point[], angle: number, length: number, map: Snapshot, color: string | CanvasGradient) {
+  private drawSnake(points: Point[], angle: number, length: number, map: Snapshot, color: string, skin?: string, gradient?: CanvasGradient) {
     const ctx = this.context
     ctx.save()
-    ctx.lineCap = ctx.lineJoin = 'round'
     ctx.beginPath()
     traceBody(ctx, points, length / map.segment_spacing)
-    ctx.strokeStyle = color
-    ctx.lineWidth = map.snake.radius * 2
-    ctx.stroke()
+    paintBody(ctx, color, skin, map.snake.radius * 2, gradient)
     ctx.translate(...points[0])
     ctx.rotate(angle)
     for (const side of [-1, 1]) {
@@ -95,7 +97,7 @@ export class CanvasRenderer {
       ctx.fill()
       ctx.fillStyle = '#102335'
       ctx.beginPath()
-      ctx.arc(5.5, side * 4.7, 2, 0, Math.PI * 2)
+      ctx.arc(5.25, side * 4.7, 2.3, 0, Math.PI * 2)
       ctx.fill()
     }
     ctx.restore()

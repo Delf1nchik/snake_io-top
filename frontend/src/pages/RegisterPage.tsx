@@ -1,3 +1,4 @@
+import { Button, Notice } from '../components/UI'
 import { useMutation } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -103,15 +104,11 @@ export function RegisterPage() {
           error={fieldErrors.password_confirmation?.[0]}
           onChange={(event) => setPasswordConfirmation(event.target.value)}
         />
-        {formError ? <p className="text-sm text-rose-300">{formError}</p> : null}
+        {formError ? <Notice error>{formError}</Notice> : null}
         {fieldErrors.base?.[0] ? <p className="text-sm text-rose-300">{fieldErrors.base[0]}</p> : null}
-        <button
-          type="submit"
-          disabled={mutation.isPending}
-          className="w-full rounded-lg bg-lime-300 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-lime-200 disabled:opacity-60"
-        >
+        <Button type="submit" disabled={mutation.isPending} className="w-full">
           {mutation.isPending ? 'Создаём…' : 'Создать аккаунт'}
-        </button>
+        </Button>
       </form>
     </AuthCard>
   )

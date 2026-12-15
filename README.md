@@ -1,48 +1,57 @@
 # Snake.io
 
-Игра начинается с регистрации и авторизации. После входа игрок попадает в главное меню, может открыть профиль и статистику или запустить матч с ботами.
+## GameV2 на Windows 11
 
-## Локальный запуск
+Команды выполняются в PowerShell из корня репозитория. Нужны PostgreSQL 17 с уже настроенным кластером `.pgdata` на 5434, Ruby с Bundler, Node.js и Redis в Ubuntu WSL 2. При первой установке зависимостей выполните `bundle install` в backend и `npm.cmd ci` в frontend.
 
-Локальный PostgreSQL проекта хранится в `.pgdata` и слушает порт `5434`. Проект использует роль `snake` с паролем `snake_dev`; системные PostgreSQL на портах `5432` и `5433` не затрагиваются.
+### 1. PostgreSQL и Redis
 
 ```powershell
+.\scripts\postgres.ps1 status
 .\scripts\postgres.ps1 start
+wsl.exe -d Ubuntu -- sudo service redis-server start
+wsl.exe -d Ubuntu -- redis-cli ping
+wsl.exe -d Ubuntu
 ```
 
-В режиме разработки Redis и Sidekiq не нужны: состояние одиночной комнаты хранится в памяти Rails-процесса, а фоновые задания выполняются встроенной async-очередью. После перезапуска Rails активный матч сбрасывается. В production по умолчанию используются Redis и Sidekiq.
+Оставьте WSL открытой. Redis должен ответить PONG. Повторный start для работающей базы только проверяет её. Используйте обычный терминал Windows под учётной записью владельца кластера. В песочнице процесс и порт могут быть не видны.
 
-В первом окне:
+### 2. Rails API и Action Cable
 
 ```powershell
 cd backend
-bundle install
-bin/rails db:prepare
-bin/rails db:seed
-bin/rails server
+bundle exec ruby bin/rails db:migrate db:seed
+bundle exec ruby bin/rails server -b 127.0.0.1 -p 3000
 ```
 
-Во втором окне запустите клиент:
+Миграция нужна для инвентаря. Повторный seed обновляет цены и цвета восьми скинов по имени, сохраняя покупки. Перед миграцией ценной базы сделайте резервную копию.
+
+### 3. Симуляция
+
+```powershell
+cd backend
+bundle exec ruby bin/game_v2_runner
+```
+
+### 4. Сохранение результатов и наград
+
+```powershell
+cd backend
+bundle exec ruby bin/game_v2_results
+```
+
+### 5. Клиент
 
 ```powershell
 cd frontend
-npm install
-npm run dev
+npm.cmd run dev
 ```
 
-Откройте http://localhost:5173. JWT хранится в `localStorage` под ключом `snake_io_token`; выход увеличивает версию сессии и отзывает ранее выданный токен.
+Откройте [меню](http://localhost:5173/). Для диагностики есть [арена с метриками](http://localhost:5173/game-v2?debug=1). Игровые снимки передаются через HTTP, глобальный рейтинг обновляется через Action Cable. Sidekiq для GameV2 не требуется. У Rails и обоих процессов GameV2 должен совпадать GAME_V2_REDIS_URL, у Rails и обработчика результатов — CABLE_REDIS_URL и CABLE_CHANNEL_PREFIX, если они заданы.
 
-## API
+## Если база не отвечает
 
-Защищённые маршруты принимают `Authorization: Bearer <JWT>`.
-
-- `POST /api/v1/auth/register` — регистрация и выдача токена.
-- `POST /api/v1/auth/login` — вход.
-- `DELETE /api/v1/auth/logout` — отзыв текущей сессии.
-- `GET /api/v1/profile` — профиль, сводная статистика и последние матчи.
-- `GET /api/v1/skins` — доступные расцветки.
-- `POST /api/v1/game/start` — новая комната и начальный снапшот.
-- `POST /api/v1/game/input` — угол поворота в радианах и флаг ускорения.
-- `GET /api/v1/game/state` — текущий снапшот.
-
-Игровой сервер симулирует поле 20 раз в секунду. Клиент получает снапшоты HTTP-запросами с целевым интервалом 50 мс и сглаживает движение через `requestAnimationFrame`; WebSockets не используются. После смерти async-очередь сохраняет матч и начисляет XP идемпотентной фоновой задачей.
+1. Запустите `.\scripts\postgres.ps1 status` в обычном PowerShell. Проверьте одновременно статус кластера и ответ на 5434. Если сервер ещё восстанавливается, дождитесь готовности. Если порт занят посторонним процессом, уточните владельца командой `Get-NetTCPConnection -LocalPort 5434 -State Listen`.
+2. При остановленном сервере и свободном порте выполните `.\scripts\postgres.ps1 start` один раз. Путь к новому журналу печатается перед запуском. Проверяйте последние строки в `backend/log/postgres-*.log`, для старых запусков — `.pgdata/server.log`. После тайм-аута снова проверьте status.
+3. При sharing violation или Permission denied проверьте, какой процесс удерживает файл, через монитор ресурсов Windows. Закройте свои просмотрщики журнала. При ошибке общей памяти проверьте процессы postgres и статус после штатной перезагрузки Windows. Не удаляйте postmaster.pid и файлы данных, не меняйте ACL, не запускайте initdb поверх кластера. При повторном сбое сохраните журнал для диагностики.
+4. Если база готова, а Rails получает Connection refused, проверьте `DATABASE_URL` в терминале Rails и доступ к 127.0.0.1:5434. Для планового завершения сначала закройте приложения, затем используйте `.\scripts\postgres.ps1 stop` только для своего кластера.

@@ -78,7 +78,11 @@ export class HttpTransport {
     if (response.status !== 204) return response.json()
   }
 
-  async start() { this.room = (await this.request('/start', {})).room_id }
+  async start() {
+    const session = await this.request('/start', {})
+    this.room = session.room_id
+    return { color: session.skin_color ?? '#a3e635', name: session.skin_name }
+  }
 
   state(tick: number): Promise<Snapshot | undefined> {
     return this.request('/' + this.room + '/state?after_tick=' + tick)

@@ -11,8 +11,8 @@ module GameV2
       final_head = player.head.dup
       arena.step!(boost: true)
       assert_equal final_head, player.head
-      assert_equal 5, arena.food.size
-      assert_equal 5, arena.food.map(&:first).uniq.size
+      assert_equal 1, arena.food.size
+      assert_equal [10, "player"], arena.food.first.last(2)
       assert arena.food.all? { |_, x, y| x.between?(4, 3196) && y.between?(4, 2396) }
     end
 

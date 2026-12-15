@@ -1,3 +1,4 @@
+import { Button, Notice } from '../components/UI'
 import { useMutation } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -74,14 +75,10 @@ export function LoginPage() {
           error={fieldErrors.password?.[0]}
           onChange={(event) => setPassword(event.target.value)}
         />
-        {formError ? <p className="text-sm text-rose-300">{formError}</p> : null}
-        <button
-          type="submit"
-          disabled={mutation.isPending}
-          className="w-full rounded-lg bg-lime-300 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-lime-200 disabled:opacity-60"
-        >
+        {formError ? <Notice error>{formError}</Notice> : null}
+        <Button type="submit" disabled={mutation.isPending} className="w-full">
           {mutation.isPending ? 'Входим…' : 'Войти'}
-        </button>
+        </Button>
       </form>
     </AuthCard>
   )

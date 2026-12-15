@@ -3,6 +3,7 @@ import { arc, type Point, type Snapshot } from './motion.ts'
 export type BotSnapshot = {
   id: number
   generation: number
+  skin?: string
   color: string
   name: string
   angle: number
@@ -49,7 +50,7 @@ export function interpolateBots(frames: Snapshot[], time: number, camera: Point,
       const [tx, ty] = support(target, i, spacing)
       contour.push([x + (tx - x) * ratio + dx, y + (ty - y) * ratio + dy])
     }
-    result.push({ contour, angle, length, color: bot.color, name: bot.name })
+    result.push({ contour, angle, length, color: bot.color, skin: bot.skin, name: bot.name })
   }
   return result
 }

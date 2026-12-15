@@ -29,10 +29,13 @@ export class GameClient {
   private hud: HTMLElement
   private finished: (snapshot: Snapshot) => void
   private inputEnded = false
+  private nextRanking = 0
+  private rank: (state: Snapshot) => void
   private left = false
 
   constructor(canvas: HTMLCanvasElement, token: string, status: HTMLElement, debug: HTMLElement | null,
-    hud: HTMLElement, finished: (snapshot: Snapshot) => void) {
+    hud: HTMLElement, rank: (state: Snapshot) => void, finished: (snapshot: Snapshot) => void) {
+    this.rank = rank
     this.status = status
     this.debug = debug
     this.hud = hud
@@ -48,13 +51,17 @@ export class GameClient {
 
   start() {
     this.loop(async () => {
-      if (!this.network.room) await this.network.start()
+      if (!this.network.room) this.renderer.skin = await this.network.start()
       const start = performance.now()
       const state = await this.network.state(this.buffer.latest?.tick ?? 0)
       const now = performance.now()
       this.rtt = now - start
       if (state && state.room_id === this.network.room && this.buffer.push(state, now)) {
         this.received++
+        if (now >= this.nextRanking || state.death_reason) {
+          this.rank(state)
+          this.nextRanking = now + 300
+        }
         this.sequence = Math.max(this.sequence, state.ack_sequence)
         const label = `Масса ${state.snake.mass.toFixed(1)}   ·   Счёт ${state.score}   ·   Ускорение ${state.snake.boosting ? 'вкл.' : 'выкл.'}`
         if (this.hud.textContent !== label) this.hud.textContent = label

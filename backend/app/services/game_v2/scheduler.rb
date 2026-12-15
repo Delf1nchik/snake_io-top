@@ -41,8 +41,9 @@ module GameV2
           break if started < deadline
         end
 
-        # Пропускаем просроченные интервалы, сохраняя исходную сетку дедлайнов.
-        next if started < deadline
+        # Пока следующий шаг ещё укладывается в свой интервал, оставляем его
+        # на следующую итерацию. Иначе даже 1 мс опоздания отбрасывает 50 мс игры.
+        next if started < deadline + STEP_NS
 
         skipped = (started - deadline) / STEP_NS + 1
         @skipped_steps += skipped

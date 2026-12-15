@@ -1,22 +1,15 @@
-# This file should ensure the existence of records required to run the application in every environment (production,
-# development, test). The code here should be idempotent so that it can be executed at any point in every environment.
-# The data can then be loaded with the bin/rails db:seed command (or created alongside the database with db:setup).
-#
-# Example:
-#
-#   ["Action", "Comedy", "Drama", "Horror"].each do |genre_name|
-#     MovieGenre.find_or_create_by!(name: genre_name)
-#   end
+require_relative "../app/services/game_v2/cosmetics"
 
 [
-  { name: "Лайм", price: 0, color: "#a3e635" },
-  { name: "Океан", price: 100, color: "#38bdf8" },
-  { name: "Лаванда", price: 150, color: "#c084fc" },
-  { name: "Корал", price: 200, color: "#fb7185" },
-  { name: "Золото", price: 300, color: "#fbbf24" }
-].each do |attributes|
-  Skin.find_or_create_by!(name: attributes[:name]) do |skin|
-    skin.price = attributes[:price]
-    skin.color = attributes[:color]
-  end
+  ["Лайм", 0, "#a3e635"],
+  ["Океан", 1, "#38bdf8"],
+  ["Лаванда", 2, "#c084fc"],
+  ["Корал", 4, "#fb5268"],
+  ["Мята", 6, "#27f4bb"],
+  ["Мандарин", 9, "#ff8938"],
+  ["Глетчер", 14, "#e5f6ff"],
+  ["Золото", 20, "#ffcf32"],
+  *GameV2::Cosmetics::PATTERNS
+].each do |name, price, color|
+  Skin.find_or_initialize_by(name: name).update!(price:, color:)
 end

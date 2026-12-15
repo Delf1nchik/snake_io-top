@@ -18,10 +18,18 @@ module GameV2
     TAIL_GROWTH_PER_SECOND = 56.0
     COLLISION_CELL_SIZE = 64
     DEATH_FOOD_FRACTION = 0.5
-    MAX_DEATH_FOOD = 40
+    DEATH_FOOD_TTL = 30 * TICK_HZ
+    DEATH_FOOD_RADIUS = 9
+    DEATH_PORTION = 14
+    MAX_DEATH_FOOD = 96
+    MAX_MASS = 256.0
     FOOD_COUNT = 140
-    FOOD_RADIUS = 4
-    FOOD_MASS = 2.0
+    # Вес при генерации, масса, радиус подбора и отрисовки.
+    FOOD_TYPES = [[60, 2, 4], [28, 4, 5], [10, 8, 6.5], [2, 16, 8]].each(&:freeze).freeze
+    FOOD_WEIGHT = FOOD_TYPES.sum(&:first)
+    FOOD_MASS = FOOD_TYPES.first[1]
+    FOOD_RADIUS = FOOD_TYPES.first[2]
+    MAX_FOOD_RADIUS = [DEATH_FOOD_RADIUS, FOOD_TYPES.map(&:last).max].max
     FOOD_SCORE = 1
     MIN_MASS = 10.0
     INITIAL_MASS = 20.0

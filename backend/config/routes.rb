@@ -19,7 +19,10 @@ Rails.application.routes.draw do
       post "game/start", to: "game#start"
       post "game/input", to: "game#input"
       get "game/state", to: "game#state"
-      get "skins", to: "skins#index"
+      resources :skins, only: :index, constraints: { id: /\d+/ } do
+        post :purchase, on: :member
+        post :equip, on: :member
+      end
     end
   end
 end

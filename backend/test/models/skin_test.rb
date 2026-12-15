@@ -2,7 +2,7 @@ require "test_helper"
 
 class SkinTest < ActiveSupport::TestCase
   test "accepts a named skin with a hexadecimal color and non-negative price" do
-    skin = Skin.new(name: "Лайм", price: 0, color: "#a3e635")
+    skin = Skin.new(name: "Тестовый лайм", price: 0, color: "#a3e635")
 
     assert skin.valid?
   end

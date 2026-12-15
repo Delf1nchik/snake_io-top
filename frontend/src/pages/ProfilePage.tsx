@@ -1,3 +1,4 @@
+import { Back, Card, Loading } from '../components/UI'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { fetchProfile } from '../api/auth'
@@ -19,31 +20,29 @@ export function ProfilePage() {
   })
 
   if (profile.isPending) {
-    return <p className="text-sm text-lime-100/60">Загружаем профиль…</p>
+    return <Loading/>
   }
   if (profile.isError || !profile.data) {
     return (
-      <section className="w-full max-w-3xl rounded-3xl border border-white/10 bg-[#172018]/90 p-8">
+      <Card className="max-w-4xl">
         <p className="text-sm text-rose-300">Не удалось загрузить профиль.</p>
         <Link to="/" className="mt-4 inline-block text-sm text-lime-300 hover:text-lime-200">Вернуться в меню</Link>
-      </section>
+      </Card>
     )
   }
 
   const { user, statistics, recent_matches: matches } = profile.data
 
   return (
-    <section className="w-full max-w-3xl rounded-3xl border border-white/10 bg-[#172018]/90 p-6 shadow-[0_24px_80px_rgba(0,0,0,0.3)] sm:p-9">
-      <Link to="/" className="text-xs font-semibold tracking-[0.18em] text-lime-300 uppercase hover:text-lime-200">
-        ← Главное меню
-      </Link>
+    <Card className="max-w-4xl">
+      <Back/>
       <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold tracking-[0.2em] text-lime-100/45 uppercase">Профиль игрока</p>
-          <h1 className="mt-2 text-3xl font-semibold text-lime-50">{user.nickname}</h1>
-          <p className="mt-1 text-sm text-lime-100/55">{user.email}</p>
+          <h1 className="break-all mt-2 text-3xl font-semibold text-lime-50">{user.nickname}</h1>
+          <p className="break-all mt-1 text-sm text-lime-100/55">{user.email}</p>
         </div>
-        <Link to="/game-v2" className="rounded-xl bg-lime-300 px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-lime-200">
+        <Link to="/game-v2" className="btn">
           Новый матч
         </Link>
       </div>
@@ -84,7 +83,7 @@ export function ProfilePage() {
           </div>
         )}
       </div>
-    </section>
+    </Card>
   )
 }
 

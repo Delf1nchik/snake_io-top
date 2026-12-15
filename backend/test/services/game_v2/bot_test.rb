@@ -71,7 +71,8 @@ module GameV2
       arena.step!
       refute bot.snake.alive?
       assert_nil bot.snapshot
-      assert_equal 5, arena.food.size
+      assert_equal 1, arena.food.size
+      assert_equal bot.color, arena.food.first[5]
       Config::RESPAWN_TICKS.times { arena.step! }
       assert_equal 1, bot.generation
       arena.step!

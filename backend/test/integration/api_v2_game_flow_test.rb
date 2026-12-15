@@ -25,7 +25,11 @@ class ApiV2GameFlowTest < ActionDispatch::IntegrationTest
       post "/api/v2/game/start", headers: @headers
       assert_response :service_unavailable
       assert @store.acquire("runner")
+      skin = Skin.create!(name: "Sky", color: "#38bdf8", price: 2)
+      @owner.skins << skin
+      @owner.update!(active_skin: skin)
       id = start_room
+      assert_equal skin.color, response.parsed_body["skin_color"]
       post "/api/v2/game/start", headers: @headers
       assert_response :ok
       assert_equal id, response.parsed_body.fetch("room_id")

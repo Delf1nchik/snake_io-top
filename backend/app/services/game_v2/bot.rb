@@ -1,4 +1,5 @@
 require_relative "snake"
+require_relative "cosmetics"
 
 module GameV2
   class Bot
@@ -23,6 +24,9 @@ module GameV2
       @id = id
       @name = NAMES.fetch(id - 1)
       @color = COLORS[(id - 1) % COLORS.length]
+      if id.odd?
+        @skin, _, @color = Cosmetics::PATTERNS[(id / 2) % Cosmetics::PATTERNS.length]
+      end
       @generation = 0
       @profile = PROFILES.fetch(id - 1)
       @food_range, @crowd_cost, @separation_weight, @avoidance = TRAITS.fetch(profile)
@@ -54,7 +58,7 @@ module GameV2
     def snapshot
       return unless snake&.alive?
 
-      { id: id, generation: generation, name: name, color: color,
+      { id: id, generation: generation, name: name, color: color, skin: @skin,
         angle: snake.angle.round(4), length: snake.body_length.round(2),
         mass: snake.mass.round(2), score: snake.score, boosting: snake.boosting,
         body: snake.body.map { |point| [point.x.round(1), point.y.round(1)] } }
@@ -89,14 +93,17 @@ module GameV2
       best = Float::INFINITY
       food_distance = Float::INFINITY
       grid.each_food(head, @food_range) do |index|
-        key, x, y = food[index]
+        key, x, y, _, mass, source = food[index]
         dx, dy = x - head.x, y - head.y
         turn = (Math.atan2(dy, dx) - snake.angle + Math::PI) % Snake::FULL_TURN - Math::PI
         distance = Math.hypot(dx, dy)
         next if distance > @food_range || (distance < 55 && turn.abs > 1)
 
         preference = 16 * (1 - Math.cos(Math.atan2(dy, dx) - preferred_angle))
-        cost = distance + turn.abs * @turn_cost + preference + claim_cost(key, previous_key, claims)
+        # Ценность сокращает только условную дистанцию, не штраф за толпу или поворот.
+        value = Math.sqrt((mass || Config::FOOD_MASS).to_f / Config::FOOD_MASS)
+        value *= 1.25 if source
+        cost = distance / value + turn.abs * @turn_cost + preference + claim_cost(key, previous_key, claims)
         next if cost >= best
 
         cost += @crowd_cost * density(grid, x, y)

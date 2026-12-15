@@ -47,6 +47,7 @@ module GameV2
       respawn
       # Стабильный порядок разрешает равные цели независимо от порядка массива.
       living = snakes.select(&:alive?).sort_by { |s| @controllers[s]&.id || 0 }
+      expire_drops
       grid = Neighborhood.new(food, living)
       claims = Hash.new(0)
       bots.each { |bot| claims[bot.target_key] += 1 if bot.snake&.alive? && bot.target_key }
@@ -99,9 +100,11 @@ module GameV2
     end
 
     def spawn_food
-      radius = Config::FOOD_RADIUS
-      [@food_id += 1, @random.rand(radius..Config::MAP_WIDTH - radius),
-        @random.rand(radius..Config::MAP_HEIGHT - radius)]
+      draw = @random.rand(Config::FOOD_WEIGHT)
+      _, mass, radius = Config::FOOD_TYPES.find { |weight,| (draw -= weight).negative? }
+      margin = radius.ceil
+      [@food_id += 1, @random.rand(margin..Config::MAP_WIDTH - margin),
+        @random.rand(margin..Config::MAP_HEIGHT - margin), radius, mass]
     end
 
     def safe_spawn?(x, y, length, clearance = 2 * Config::BODY_RADIUS + Config::SEGMENT_SPACING / 2, angle = 0)
@@ -123,29 +126,50 @@ module GameV2
         bot.defer(tick + 1 + Config::RESPAWN_TICKS)
         snakes.delete(entrant)
       end
-      count = (entrant.mass * Config::DEATH_FOOD_FRACTION / Config::FOOD_MASS).floor.clamp(0, Config::MAX_DEATH_FOOD)
+      budget = (entrant.mass * Config::DEATH_FOOD_FRACTION).floor
+      return if budget.zero?
+
+      # Делим целый бюджет без округления вверх. Остаток распределяем по одной единице.
+      count = (budget.to_f / Config::DEATH_PORTION).round.clamp(1, Config::MAX_DEATH_FOOD)
+      portion, remainder = budget.divmod(count)
+      radius = Config::DEATH_FOOD_RADIUS
       count.times do |index|
-        point = entrant.body[index * entrant.body.size / count]
+        # Центры равных участков тела, включая коротких змей с одной частицей.
+        point = entrant.body[(2 * index + 1) * entrant.body.size / (2 * count)]
         id = @food_id += 1
-        radius = Config::FOOD_RADIUS
-        @death_food[id] = true
-        food << [id, point.x.round.clamp(radius, Config::MAP_WIDTH - radius), point.y.round.clamp(radius, Config::MAP_HEIGHT - radius)]
+        @death_food[id] = tick + 1 + Config::DEATH_FOOD_TTL
+        food << [id, point.x.round.clamp(radius, Config::MAP_WIDTH - radius),
+          point.y.round.clamp(radius, Config::MAP_HEIGHT - radius),
+          radius, portion + (index < remainder ? 1 : 0), bot ? bot.color : "player"]
       end
+      expire_drops if @death_food.size > Config::MAX_DEATH_FOOD
+    end
+
+    def expire_drops
+      return if @death_food.empty?
+
+      # Порядок вставки совпадает с порядком истечения срока жизни.
+      removed = false
+      while @death_food.size > Config::MAX_DEATH_FOOD || (!@death_food.empty? && @death_food.first.last <= tick)
+        @death_food.shift
+        removed = true
+      end
+      food.delete_if { |item| item && item[5] && !@death_food.key?(item.first) } if removed
     end
 
     def collect_food(entrant, x, y, grid)
       dx, dy = entrant.head.x - x, entrant.head.y - y
       distance_squared = dx * dx + dy * dy
-      radius_squared = (Config::BODY_RADIUS + Config::FOOD_RADIUS)**2
-      grid.each_food(entrant.head, Config::BODY_RADIUS + Config::FOOD_RADIUS + Snake::STEP_DISTANCE * Config::BOOST_MULTIPLIER) do |index|
+      grid.each_food(entrant.head, Config::BODY_RADIUS + Config::MAX_FOOD_RADIUS + Snake::STEP_DISTANCE * Config::BOOST_MULTIPLIER) do |index|
         next unless food[index]
 
-        id, fx, fy = food[index]
+        id, fx, fy, radius, mass = food[index]
+        radius_squared = (Config::BODY_RADIUS + radius)**2
         # Проверяем весь путь головы за тик, включая движение с ускорением.
         t = (((fx - x) * dx + (fy - y) * dy) / distance_squared).clamp(0, 1)
         next if (fx - x - t * dx)**2 + (fy - y - t * dy)**2 > radius_squared
 
-        entrant.eat!
+        entrant.eat!(mass)
         food[index] = @death_food.delete(id) ? nil : spawn_food
       end
     end

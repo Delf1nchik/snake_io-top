@@ -2,6 +2,30 @@ class User < ApplicationRecord
   has_secure_password
   has_many :matches, dependent: :destroy
 
+  has_and_belongs_to_many :skins
+  belongs_to :active_skin, class_name: "Skin", optional: true
+
+  def owns_skin?(skin)
+    skin.price.zero? || skins.exists?(skin.id)
+  end
+
+  def equipped_skin
+    return active_skin if active_skin && owns_skin?(active_skin)
+
+    Skin.find_by(price: 0)
+  end
+
+  def purchase(skin)
+    # Та же блокировка, что при начислении наград. Повторный запрос увидит уже купленный скин.
+    with_lock do
+      next true if owns_skin?(skin)
+      next false if coins < skin.price
+
+      skins << skin
+      update!(coins: coins - skin.price)
+    end
+  end
+
   before_validation :normalize_credentials
 
   validates :email,

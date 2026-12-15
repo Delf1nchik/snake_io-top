@@ -11,7 +11,8 @@ module Api
         result, id = store.start(current_user.id)
         return unavailable if result == "unavailable"
 
-        render json: { room_id: id }, status: result == "created" ? :created : :ok
+        skin = current_user.equipped_skin
+        render json: { room_id: id, skin_color: skin&.color, skin_name: skin&.name }, status: result == "created" ? :created : :ok
       end
 
       def input

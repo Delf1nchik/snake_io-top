@@ -37,6 +37,17 @@ module GameV2
       assert_equal 0, scheduler.skipped_steps
     end
 
+    def test_small_overruns_do_not_discard_a_whole_step
+      starts = []
+      @scheduler.run do
+        starts << @now / MS
+        @now += (starts.size <= 4 ? 52 : 30) * MS
+        @scheduler.stop if starts.size == 6
+      end
+      assert_equal [50, 102, 154, 206, 258, 300], starts
+      assert_equal 0, @scheduler.skipped_steps
+    end
+
     def test_overload_skips_deadlines_without_shifting_the_grid
       starts = []
       @scheduler.run do

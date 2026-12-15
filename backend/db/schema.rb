@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_12_15_200000) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_16_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -39,6 +39,12 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_15_200000) do
     t.index ["name"], name: "index_skins_on_name", unique: true
   end
 
+  create_table "skins_users", id: false, force: :cascade do |t|
+    t.bigint "skin_id", null: false
+    t.bigint "user_id", null: false
+    t.index ["user_id", "skin_id"], name: "index_skins_users_on_user_id_and_skin_id", unique: true
+  end
+
   create_table "users", force: :cascade do |t|
     t.string "email", null: false
     t.string "password_digest", null: false
@@ -48,9 +54,15 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_15_200000) do
     t.integer "session_version", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "active_skin_id"
     t.index "lower((email)::text)", name: "index_users_on_lower_email", unique: true
     t.index "lower((nickname)::text)", name: "index_users_on_lower_nickname", unique: true
+    t.index ["active_skin_id"], name: "index_users_on_active_skin_id"
+    t.check_constraint "coins >= 0", name: "nonnegative_coins"
   end
 
   add_foreign_key "matches", "users"
+  add_foreign_key "skins_users", "skins"
+  add_foreign_key "skins_users", "users"
+  add_foreign_key "users", "skins", column: "active_skin_id"
 end

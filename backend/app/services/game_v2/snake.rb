@@ -46,8 +46,8 @@ module GameV2
       @target_angle = radians % FULL_TURN
     end
 
-    def eat!
-      @mass += Config::FOOD_MASS
+    def eat!(amount = Config::FOOD_MASS)
+      @mass = [mass + amount, Config::MAX_MASS].min
       @max_mass = [@max_mass, @mass].max
       @score = score + Config::FOOD_SCORE
     end

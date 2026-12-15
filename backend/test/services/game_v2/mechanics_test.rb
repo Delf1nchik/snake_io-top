@@ -6,7 +6,7 @@ module GameV2
     def test_consumption_replaces_food_and_grows_from_tail
       arena = Arena.new(random: Random.new(19))
       id = arena.food.first.first
-      arena.food[0] = [id, 1605, 1200]
+      arena.food[0] = [id, 1605, 1200, 4, 2]
       arena.step!
       assert_equal Config::FOOD_COUNT, arena.food.length
       assert_equal Config::FOOD_COUNT, arena.food.map(&:first).uniq.length
