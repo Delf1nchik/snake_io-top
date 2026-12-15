@@ -14,4 +14,26 @@ class SkinTest < ActiveSupport::TestCase
     assert_includes skin.errors.attribute_names, :color
     assert_includes skin.errors.attribute_names, :price
   end
+
+  test "requires a unique name and enforces the name length limit" do
+    name = "A" * 40
+    Skin.create!(name: name, color: "#123456")
+    duplicate = Skin.new(name: name, color: "#abcdef")
+    too_long = Skin.new(name: name + "B", color: "#abcdef")
+    blank = Skin.new(name: "", color: "#abcdef")
+
+    assert_not duplicate.valid?
+    assert duplicate.errors.of_kind?(:name, :taken)
+    assert_not too_long.valid?
+    assert too_long.errors.of_kind?(:name, :too_long)
+    assert_not blank.valid?
+    assert blank.errors.of_kind?(:name, :blank)
+  end
+
+  test "rejects a fractional price" do
+    skin = Skin.new(name: "Fractional price", price: 1.5, color: "#123456")
+
+    assert_not skin.valid?
+    assert skin.errors.of_kind?(:price, :not_an_integer)
+  end
 end

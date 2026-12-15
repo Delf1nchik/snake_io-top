@@ -37,9 +37,10 @@ class User < ApplicationRecord
             uniqueness: { case_sensitive: false },
             length: { in: 3..20 },
             format: { with: /\A[a-zA-Z0-9_]+\z/ }
-  validates :password, length: { minimum: 6 }, if: -> { password.present? }
+  validates :password, presence: true, length: { minimum: 6 }, unless: -> { password.to_s.empty? }
   validates :password_confirmation, presence: true, on: :create
   validates :xp, :coins, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validate :active_skin_available, if: :active_skin_changed?
 
   def public_json
     { id:, email:, nickname:, xp:, coins:, level: }
@@ -63,6 +64,14 @@ class User < ApplicationRecord
   end
 
   private
+
+  def active_skin_available
+    skin = active_skin
+    return if skin.nil? && active_skin_id.nil?
+    return if skin && owns_skin?(skin)
+
+    errors.add(:active_skin, :invalid)
+  end
 
   def apply_match_progress!(experience, earned_coins)
     update!(xp: xp + experience, coins: coins + earned_coins)
