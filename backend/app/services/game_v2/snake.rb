@@ -10,12 +10,13 @@ module GameV2
     # Для интерполяции хвоста нужна ещё одна точка за последним сегментом.
     HISTORY_SIZE = ((Config::MAX_SEGMENTS - 1) * Config::SEGMENT_SPACING / STEP_DISTANCE).ceil + 1
 
-    attr_reader :body, :angle, :target_angle, :mass, :boosting, :body_length, :death_reason, :kills, :max_mass
+    attr_reader :body, :angle, :target_angle, :mass, :boosting, :body_length, :death_reason, :kills, :max_mass, :radius
 
     def initialize(x:, y:, angle: 0.0)
       self.target_angle = angle
       @angle = target_angle
       @mass = Config::INITIAL_MASS
+      @radius = Config::BODY_RADIUS
       @trail_credit = 0.0
       @max_mass = @mass
       @kills = 0
@@ -90,6 +91,10 @@ module GameV2
         @trail_credit += mass - remaining
         @mass = remaining
       end
+      # На весь шаг фиксируем один радиус для стен, контактов, еды и снимка.
+      # Масса, подобранная в конце шага, влияет на геометрию со следующего тика.
+      limit = Config::RADIUS_CHANGE_PER_SECOND * Config::STEP_SECONDS
+      @radius += (Config.radius_for(mass) - radius).clamp(-limit, limit)
       distance = STEP_DISTANCE * (boosting ? Config::BOOST_MULTIPLIER : 1)
       head.x += Math.cos(angle) * distance
       head.y += Math.sin(angle) * distance
@@ -105,9 +110,8 @@ module GameV2
     private
 
     def follow_path
-      segments = (mass / Config::MASS_PER_SEGMENT + 1e-9).floor.clamp(Config::INITIAL_LENGTH, Config::MAX_SEGMENTS)
       spacing = Config::SEGMENT_SPACING
-      target_length = (segments - 1) * spacing
+      target_length = Config.length_for(mass)
       change = Config::TAIL_GROWTH_PER_SECOND * Config::STEP_SECONDS
       @body_length += (target_length - body_length).clamp(-change, change)
       length = (body_length / spacing - 1e-9).ceil + 1

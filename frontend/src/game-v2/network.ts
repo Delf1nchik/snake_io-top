@@ -1,7 +1,7 @@
 import type { Snapshot } from './motion.ts'
 import type { MatchSummary } from '../types'
 
-const gameApi = (import.meta.env.VITE_API_URL ?? '/api/v1').replace(/\/v1\/?$/, '/v2/game')
+const gameApi = (import.meta.env?.VITE_API_URL ?? '/api/v1').replace(/\/v1\/?$/, '/v2/game')
 
 export async function waitForMatchResult(room: string, token: string): Promise<MatchSummary> {
   for (let attempt = 0; ; attempt++) {

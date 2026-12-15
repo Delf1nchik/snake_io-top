@@ -16,9 +16,11 @@ module GameV2
       a = dot(velocity, velocity)
       b = dot(start, velocity)
       discriminant = b * b - a * c
-      return if b >= 0 || discriminant < 0
+      # При точном касании вычитание почти равных чисел может дать
+      # отрицательную погрешность в несколько единиц последнего разряда.
+      return if b >= 0 || discriminant < -Float::EPSILON * 8 * (b * b + a * c)
 
-      time = c / (Math.sqrt(discriminant) - b)
+      time = c / (Math.sqrt([0.0, discriminant].max) - b)
       time if time <= 1
     end
 

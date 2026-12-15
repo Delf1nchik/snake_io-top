@@ -4,7 +4,7 @@ class ApiV2GameFlowTest < ActionDispatch::IntegrationTest
   setup do
     skip "Set GAME_V2_REDIS_TEST_URL to run against Redis" unless ENV["GAME_V2_REDIS_TEST_URL"]
 
-    @redis = Redis.new(url: ENV.fetch("GAME_V2_REDIS_TEST_URL"))
+    @redis = GameV2::RedisStore.connection(ENV.fetch("GAME_V2_REDIS_TEST_URL"))
     @prefix = "game_v2:test:#{SecureRandom.uuid}:"
     @store = GameV2::RedisStore.new(redis: @redis, prefix: @prefix)
     @owner = create_user

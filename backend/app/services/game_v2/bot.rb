@@ -72,7 +72,7 @@ module GameV2
       return unless snake&.alive?
 
       { id: id, generation: generation, name: name, role: profile, color: color, skin: @skin,
-        angle: snake.angle.round(4), length: snake.body_length.round(2),
+        angle: snake.angle.round(4), length: snake.body_length.round(2), radius: snake.radius.round(3),
         mass: snake.mass.round(2), score: snake.score, boosting: snake.boosting,
         body: snake.body.map { |point| [point.x.round(1), point.y.round(1)] } }
     end
@@ -265,7 +265,8 @@ module GameV2
       limit = (snake.boosting ? 110 : 75) * @avoidance
       x = head.x + fx * limit
       y = head.y + fy * limit
-      if !x.between?(32, Config::MAP_WIDTH - 32) || !y.between?(32, Config::MAP_HEIGHT - 32)
+      margin = 32 + snake.radius - Config::BODY_RADIUS
+      if !x.between?(margin, Config::MAP_WIDTH - margin) || !y.between?(margin, Config::MAP_HEIGHT - margin)
         return Math.atan2(Config::MAP_HEIGHT / 2 - head.y, Config::MAP_WIDTH / 2 - head.x)
       end
 
@@ -274,23 +275,27 @@ module GameV2
       horizon = 215 * @avoidance
       body_limit = profile == :explorer ? 76 : 85
       forward_limit = (snake.boosting ? 170 : 145) * @avoidance
-      forward_width = 2 * Config::BODY_RADIUS + 5
+      extra = snake.radius + Config::MAX_RADIUS - 2 * Config::BODY_RADIUS
       closest = horizon
       escape = nil
-      grid.each_point(head, (horizon**2 + (65 * @avoidance)**2)**0.5) do |other, point|
+      grid.each_point(head, Math.hypot(horizon + extra, 65 * @avoidance + extra)) do |other, point|
         next if other == snake
 
         dx, dy = point.x - head.x, point.y - head.y
-        ahead = dx * fx + dy * fy
-        next unless ahead.between?(0, horizon)
+        # Сохраняем дистанции реакции от края тел при любой толщине.
+        padding = snake.radius + other.radius - 2 * Config::BODY_RADIUS
+        forward = dx * fx + dy * fy
+        next unless forward.between?(0, horizon + padding)
+
+        ahead = forward - padding
 
         side = dy * fx - dx * fy
         is_head = point.equal?(other.head)
         relative_angle = other.angle - snake.angle if is_head
         opposing = is_head && Math.cos(relative_angle) < -0.25
-        on_course = !is_head && ahead <= forward_limit && side.abs <= forward_width
+        on_course = !is_head && ahead <= forward_limit && side.abs <= snake.radius + other.radius + 5
         nearby = ahead <= (opposing ? horizon : body_limit * @avoidance) &&
-          side.abs <= (opposing ? 65 : 43) * @avoidance
+          side.abs <= (opposing ? 65 : 43) * @avoidance + padding
         next unless on_course || nearby
 
         # Голова и все сегменты одной змеи составляют одну угрозу. Краткое

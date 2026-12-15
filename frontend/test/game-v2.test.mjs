@@ -1,4 +1,5 @@
-import { CanvasRenderer } from '../src/game-v2/CanvasRenderer.ts'
+import { Camera, CanvasRenderer } from '../src/game-v2/CanvasRenderer.ts'
+import { InputController } from '../src/game-v2/network.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SnapshotBuffer, RenderClock, PlayerPrediction, interpolate } from '../src/game-v2/motion.ts'
@@ -8,13 +9,16 @@ import { botLabel, interpolateBots } from '../src/game-v2/bots.ts'
 test('bot movement and length interpolate only within one generation', () => {
   const first = snapshot(1)
   const second = snapshot(2)
-  first.bots = [{...first.snake, id: 1, generation: 1, role: 'cautious'}]
+  first.bots = [{...first.snake, id: 1, generation: 1, role: 'cautious', radius: 19}]
   second.bots = [{...second.snake, id: 1, generation: 1, length: 128.8, body: [...second.snake.body, [-118.4, 0]]}]
   const draw = time => interpolateBots([first, second], time, [0, 0], 800, 600)
+  second.bots[0].radius = 19.1
+  assert.equal(draw(75)[0].radius, 19.05)
   assert.ok(Math.abs(draw(75)[0].contour[0][0] - 7.8) < .001)
   assert.equal(draw(75)[0].role, 'cautious')
   assert.equal(draw(75)[0].length, 127.4)
   second.bots[0].generation++
+  assert.equal(draw(75)[0].radius, 19)
   assert.equal(draw(75)[0].contour[0][0], 5.2)
   assert.equal(draw(100)[0].contour[0][0], 10.4)
   second.bots = []
@@ -51,9 +55,57 @@ function snapshot(tick, angle = 0) {
   return {
     room_id: 'a', tick, time_ms: tick * 50, ack_sequence: tick - 1,
     boost_multiplier: 1.9, boost_cost: 2, min_mass: 10, max_segments: 64, segment_spacing: 14, tail_growth_rate: 56,
-    snake: {angle, mass: 20, boosting: false, length: 126, body: Array.from({length: 10}, (_, i) => [tick * 5.2 - i * 14, 0])},
+    snake: {angle, radius: 11, mass: 20, boosting: false, length: 126, body: Array.from({length: 10}, (_, i) => [tick * 5.2 - i * 14, 0])},
   }
 }
+
+test('zoom eases both ways and mouse angles stay relative to the CSS center', t => {
+  const camera = new Camera()
+  const canvas = new EventTarget()
+  canvas.getBoundingClientRect = () => ({ left: 13, top: 17, width: 800, height: 600 })
+  const controller = new AbortController()
+  globalThis.window = new EventTarget()
+  globalThis.document = new EventTarget()
+  t.after(() => {
+    controller.abort()
+    delete globalThis.window
+    delete globalThis.document
+  })
+  const input = new InputController(canvas, controller.signal)
+  camera.follow([700, 1000], 11, 0)
+  assert.equal(camera.zoom, 1)
+  for (let time = 16; time <= 2400; time += 16) {
+    const before = camera.zoom
+    camera.follow([700 + time / 10, 1000], 24, time)
+    assert.ok(camera.zoom < before && before - camera.zoom < .02)
+    canvas.dispatchEvent(Object.assign(new Event('pointermove'), {
+      clientX: 413 + 120 * camera.zoom, clientY: 317 - 90 * camera.zoom,
+    }))
+    assert.ok(Math.abs(input.angle - Math.atan2(-90, 120)) < 1e-10)
+  }
+  assert.ok(camera.zoom > .63 && camera.zoom < .64)
+  const before = camera.zoom
+  camera.follow([940, 1000], 11, 2416)
+  assert.ok(camera.zoom > before && camera.zoom < before + .02)
+})
+
+test('full body remains visible and radius follows the server without a jump', () => {
+  const buffer = new SnapshotBuffer()
+  const player = new PlayerPrediction()
+  const clock = new RenderClock()
+  for (const tick of [1, 2]) {
+    const frame = snapshot(tick)
+    frame.max_segments = 80
+    frame.snake.length = 1106
+    frame.snake.radius = tick === 1 ? 24 : 23.9
+    frame.snake.body = Array.from({ length: 80 }, (_, i) => [tick * 5.2 - i * 14, 0])
+    buffer.push(frame, tick * 50)
+    player.update(buffer, clock, tick * 50)
+    assert.equal(player.body.length, 80)
+    assert.ok(Math.abs(player.body[0][0] - player.body.at(-1)[0] - 1106) < 1e-6)
+  }
+  assert.ok(player.radius < 24 && player.radius > 23.9)
+})
 
 test('rejects repeated, reordered and foreign snapshots and bounds history', () => {
   const buffer = new SnapshotBuffer()

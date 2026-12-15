@@ -4,6 +4,8 @@ require "digest/sha1"
 require "zlib"
 require "json"
 require_relative "config"
+require_relative "local_redis_connection"
+require "uri"
 
 module GameV2
   class RedisStore
@@ -12,15 +14,22 @@ module GameV2
     MAX_SEQUENCE = (2**53) - 1
     SCRIPT = File.read(File.join(__dir__, "redis_store.lua")).freeze
     SCRIPT_SHA = Digest::SHA1.hexdigest(SCRIPT)
-    COMPRESS_FROM = 10_000
+    COMPRESS_FROM = 4096
+    COMPRESSION_LEVEL = 3
     COMPRESSED = "Z1".b.freeze
 
     def self.shared
       @shared ||= new
     end
 
-    def initialize(redis: Redis.new(url: ENV.fetch("GAME_V2_REDIS_URL", "redis://127.0.0.1:6379/0"),
-      timeout: 1, reconnect_attempts: 0), prefix: "game_v2:", room_ttl: 120, lease_ttl: 5)
+    def self.connection(url = ENV.fetch("GAME_V2_REDIS_URL", "redis://127.0.0.1:6379/0"))
+      uri = URI.parse(url)
+      local = uri.scheme == "redis" && %w[localhost 127.0.0.1 ::1].include?(uri.hostname)
+      driver = LocalRedisConnection if Gem.win_platform? && local
+      Redis.new(url: url, driver: driver, timeout: 1, reconnect_attempts: 0)
+    end
+
+    def initialize(redis: RedisStore.connection, prefix: "game_v2:", room_ttl: 120, lease_ttl: 5)
       @redis = redis
       @prefix = prefix
       @room_ttl = room_ttl
@@ -67,7 +76,7 @@ module GameV2
       fields = snapshots.flat_map do |id, tick, snapshot, finished, match_result|
         # На Windows с Redis в WSL крупная запись добавляла 30–45 мс.
         # Сжимаем готовый JSON один раз до публикации, HTTP по-прежнему отдаёт JSON.
-        payload = snapshot.bytesize >= COMPRESS_FROM ? COMPRESSED + Zlib::Deflate.deflate(snapshot, Zlib::BEST_SPEED) : snapshot
+        payload = snapshot.bytesize >= COMPRESS_FROM ? COMPRESSED + Zlib::Deflate.deflate(snapshot, COMPRESSION_LEVEL) : snapshot
         [id, tick, payload, finished ? 1 : 0, match_result ? JSON.generate(match_result) : ""]
       end
       result = execute("publish", token, *fields)

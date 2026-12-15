@@ -66,22 +66,29 @@ module GameV2
 
     def test_many_deaths_are_bounded_and_expire_separately_from_normal_food
       arena = Arena.new(random: Random.new(5))
-      15.times do
-        victim = Snake.new(x: 1000, y: 500)
-        20.times { victim.eat!(16) }
+      6.times do |i|
+        victim = Snake.new(x: 1000, y: 450 + 30 * i)
+        victim.eat!(Config::MAX_MASS)
         assert_equal Config::MAX_MASS, victim.mass
-        280.times { victim.step! }
+        380.times { victim.step! }
         arena.send(:kill, victim, :wall)
         assert_operator arena.food.size, :<=, Config::FOOD_COUNT + Config::MAX_DEATH_FOOD
       end
       drops = arena.food.select { |item| item[5] }
-      assert_equal 84, drops.length
-      assert_in_delta 256, drops.sum { |item| item[4] }
-      assert_equal 2, drops.each_slice(42).count { |group| group.first[1] - group.last[1] == 882 }
-      (Config::DEATH_FOOD_TTL + 2).times do |i|
+      assert_equal 256, drops.length
+      groups = drops.group_by { |item| item[2] }.values
+      assert_equal [16, 48, 48, 48, 48, 48], groups.map(&:length)
+      groups.drop(1).each do |chain|
+        assert_in_delta Config::MAX_MASS * 0.5, chain.sum { |item| item[4] }
+        assert_equal 1106, chain.first[1] - chain.last[1]
+      end
+      assert_equal [60_050], drops.map { |item| item[7] }.uniq
+      Config::DEATH_FOOD_TTL.times do |i|
         arena.snake.target_angle = i * 0.13
         arena.step!
       end
+      assert_equal drops, arena.food.select { |item| item[5] }
+      arena.step!
       assert_equal Config::FOOD_COUNT, arena.food.size
       assert arena.food.none? { |item| item[5] }
     end

@@ -59,7 +59,7 @@ module GameV2
         entrant = living.first
         x, y = entrant.head.to_a
         entrant.step!(boost: boost && entrant.equal?(snake))
-        if Collisions.outside?(entrant.head)
+        if Collisions.outside?(entrant.head, entrant.radius)
           kill(entrant, :wall)
         else
           collect_food(entrant, x, y, grid)
@@ -114,8 +114,8 @@ module GameV2
     def safe_spawn?(x, y, length, clearance = 2 * Config::BODY_RADIUS + Config::SEGMENT_SPACING / 2, angle = 0)
       # Проверяем расстояние до всего начального тела с учётом курса.
       dx, dy = Math.cos(angle), Math.sin(angle)
-      squared_clearance = clearance**2
       snakes.none? do |entrant|
+        squared_clearance = (clearance + entrant.radius - Config::BODY_RADIUS)**2
         entrant.alive? && entrant.body.any? do |point|
           px, py = point.x - x, point.y - y
           along = (px * dx + py * dy).clamp(-length, 0)
@@ -137,10 +137,10 @@ module GameV2
       body = entrant.body
       lengths = body.each_cons(2).map { |a, b| Math.hypot(b.x - a.x, b.y - a.y) }
       length = lengths.sum
-      count = (length.fdiv(Config::DEATH_DROP_SPACING).ceil + 1).clamp(1, Config::MAX_DEATH_FOOD)
-      points = (budget.fdiv(Config::DEATH_MASS_PER_POINT)).round.clamp(1, Config::MAX_DEATH_FOOD)
+      count = (length.fdiv(Config::DEATH_DROP_SPACING).ceil + 1).clamp(1, Config::MAX_DEATH_FOOD_PER_SNAKE)
+      points = [(budget.fdiv(Config::DEATH_MASS_PER_POINT)).round, 1].max
       expiry = tick + 1 + Config::DEATH_FOOD_TTL
-      group = @food_id + 1
+      expires_ms = expiry * 1000 / Config::TICK_HZ
       radius = Config::DEATH_FOOD_RADIUS
       edge = 0
       traversed = 0.0
@@ -160,10 +160,10 @@ module GameV2
         # Более плотная цепочка сохраняет прежний бюджет очков и массы.
         score = (index + 1) * points / count - index * points / count
         mass = ((index + 1) * budget * 100 / count - index * budget * 100 / count) / 100.0
-        @death_food[id] = [expiry, group, score]
+        @death_food[id] = [expiry, score]
         food << [id, x.round.clamp(radius, Config::MAP_WIDTH - radius),
           y.round.clamp(radius, Config::MAP_HEIGHT - radius),
-          radius, mass, bot ? bot.color : "player"]
+          radius, mass, bot ? bot.color : "player", nil, expires_ms]
       end
       expire_drops if @death_food.size > Config::MAX_DEATH_FOOD
     end
@@ -171,13 +171,14 @@ module GameV2
     def expire_drops
       return if @death_food.empty?
 
-      # Удаляем целый след, чтобы лимит не оставлял только его хвост.
+      # При переполнении освобождаем ровно столько мест, сколько нужно.
+      # Хеш хранит порядок появления, а удаление при подборе его не меняет.
       removed = false
       while (oldest = @death_food.first)
-        expiry, group, = oldest.last
-        break if @death_food.size <= Config::MAX_DEATH_FOOD && expiry > tick
+        expiry, = oldest.last
+        break if @death_food.size <= Config::MAX_DEATH_FOOD && expiry > tick + 1
 
-        @death_food.shift while @death_food.first&.last&.at(1) == group
+        @death_food.shift
         removed = true
       end
       food.delete_if { |item| item && item[5] && !item[6] && !@death_food.key?(item.first) } if removed
@@ -187,7 +188,7 @@ module GameV2
       tail = entrant.body.last
       previous = entrant.body[-2]
       angle = Math.atan2(tail.y - previous.y, tail.x - previous.x)
-      offset = Config::BODY_RADIUS + Config::TRAIL_RADIUS
+      offset = entrant.radius + Config::TRAIL_RADIUS
       radius = Config::TRAIL_RADIUS
       x = (tail.x + Math.cos(angle) * offset).round.clamp(radius, Config::MAP_WIDTH - radius)
       y = (tail.y + Math.sin(angle) * offset).round.clamp(radius, Config::MAP_HEIGHT - radius)
@@ -210,11 +211,11 @@ module GameV2
     def collect_food(entrant, x, y, grid)
       dx, dy = entrant.head.x - x, entrant.head.y - y
       distance_squared = dx * dx + dy * dy
-      grid.each_food(entrant.head, Config::BODY_RADIUS + Config::MAX_FOOD_RADIUS + Snake::STEP_DISTANCE * Config::BOOST_MULTIPLIER) do |index|
+      grid.each_food(entrant.head, entrant.radius + Config::MAX_FOOD_RADIUS + Snake::STEP_DISTANCE * Config::BOOST_MULTIPLIER) do |index|
         next unless food[index]
 
         id, fx, fy, radius, mass = food[index]
-        radius_squared = (Config::BODY_RADIUS + radius)**2
+        radius_squared = (entrant.radius + radius)**2
         # Проверяем весь путь головы за тик, включая движение с ускорением.
         t = (((fx - x) * dx + (fy - y) * dy) / distance_squared).clamp(0, 1)
         next if (fx - x - t * dx)**2 + (fy - y - t * dy)**2 > radius_squared

@@ -37,8 +37,10 @@ module GameV2
 
     def test_body_spacing_across_mixed_steps_and_maximum_growth
       snake = Arena.new(food_count: 0).snake
-      100.times { snake.eat! }
+      snake.eat!(Config::MAX_MASS)
       350.times { |i| snake.step!(boost: i.even?) }
+      snake.eat!(Config::MAX_MASS)
+      50.times { snake.step! }
       assert_equal Config::MAX_SEGMENTS, snake.body.size
       snake.body.each_cons(2) { |a, b| assert_in_delta Config::SEGMENT_SPACING, a.x - b.x, 1e-8 }
     end

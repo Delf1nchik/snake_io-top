@@ -71,7 +71,7 @@ module GameV2
 
     def test_bounded_history_and_reused_points
       history = @snake.instance_variable_get(:@history)
-      assert_equal 171, history.length
+      assert_equal 214, history.length
       history_ids = history.map(&:object_id)
       body_ids = @snake.body.map(&:object_id)
       10_000.times { @arena.step! }

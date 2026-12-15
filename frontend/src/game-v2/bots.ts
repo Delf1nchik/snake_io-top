@@ -21,6 +21,7 @@ export type BotSnapshot = {
   name: string
   role?: keyof typeof roles
   angle: number
+  radius: number
   length: number
   body: Point[]
   boosting: boolean
@@ -54,6 +55,8 @@ export function interpolateBots(frames: Snapshot[], time: number, camera: Point,
     if (Math.abs(hx - camera[0]) > w / 2 + margin || Math.abs(hy - camera[1]) > h / 2 + margin) continue
 
     const length = bot.length + (target.length - bot.length) * ratio
+    const startRadius = bot.radius ?? 11
+    const radius = startRadius + ((target.radius ?? startRadius) - startRadius) * ratio
     const angle = bot.angle + arc(target.angle - bot.angle) * ratio
     const ahead = Math.min(100, Math.max(0, time - b.time_ms)) * .104 * (bot.boosting ? a.boost_multiplier : 1)
     const dx = Math.cos(angle) * ahead
@@ -64,7 +67,7 @@ export function interpolateBots(frames: Snapshot[], time: number, camera: Point,
       const [tx, ty] = support(target, i, spacing)
       contour.push([x + (tx - x) * ratio + dx, y + (ty - y) * ratio + dy])
     }
-    result.push({ contour, angle, length, color: bot.color, skin: bot.skin, name: bot.name, role: bot.role,
+    result.push({ contour, angle, length, radius, color: bot.color, skin: bot.skin, name: bot.name, role: bot.role,
       id: bot.id, generation: bot.generation, boosting: bot.boosting })
   }
   return result

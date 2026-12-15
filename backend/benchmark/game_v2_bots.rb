@@ -23,9 +23,11 @@ def measure(count, scenario, steps)
       arena = GameV2::Arena.new(bot_count: count, random: random)
       if scenario == :long
         arena.snakes.each do |snake|
-          55.times { snake.eat! }
-          280.times do |i|
-            snake.target_angle = i * 0.1
+          snake.eat!(GameV2::Config::MAX_MASS, points: 0)
+          # Четыре полных оборота возвращают голову к месту появления.
+          # Хвост успевает вырасти до предела до начала измерения.
+          560.times do |i|
+            snake.target_angle = (i + 1) * Math::PI / 70
             snake.step!
           end
         end
@@ -48,7 +50,8 @@ def measure(count, scenario, steps)
     before = clock
     arena.step!
     simulated = clock
-    JSON.generate(food: arena.food, bots: arena.bots.filter_map(&:snapshot), body: arena.snake.body.map(&:to_a))
+    JSON.generate(food: arena.food, bots: arena.bots.filter_map(&:snapshot), radius: arena.snake.radius,
+      body: arena.snake.body.map { |point| [point.x.round(2), point.y.round(2)] })
     finished = clock
     samples << (finished - before) * 1000
     ai << arena.ai_seconds * 1000

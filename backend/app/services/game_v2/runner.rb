@@ -79,7 +79,7 @@ module GameV2
         before_json = monotonic
         ai += arena.ai_seconds
         physics += before_json - before_step - arena.ai_seconds
-        body = arena.snake.body.map { |point| [point.x, point.y] }
+        body = arena.snake.body.map { |point| [point.x.round(2), point.y.round(2)] }
         result = unless arena.snake.alive?
           { game_uid: id, game_version: 2, score: arena.score, kills: arena.snake.kills,
             max_mass: arena.snake.max_mass.to_i, played_at: Time.now.utc.iso8601(3) }
@@ -93,7 +93,7 @@ module GameV2
           boost_multiplier: Config::BOOST_MULTIPLIER, min_mass: Config::MIN_MASS,
           boost_cost: Config::BOOST_MASS_PER_SECOND, max_segments: Config::MAX_SEGMENTS,
           segment_spacing: Config::SEGMENT_SPACING,
-          snake: { angle: arena.snake.angle, radius: Config::BODY_RADIUS, body: body,
+          snake: { angle: arena.snake.angle, radius: arena.snake.radius, body: body,
             mass: arena.snake.mass.round(3), boosting: arena.snake.boosting, length: arena.snake.body_length })
         json += monotonic - before_json
         [id, arena.tick, snapshot, !arena.snake.alive?, result]

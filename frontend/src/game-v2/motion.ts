@@ -9,7 +9,7 @@ export type Snapshot = {
   ack_sequence: number
   width: number
   height: number
-  food: [id: number, x: number, y: number, radius: number, mass: number, source?: string, trail?: 1][]
+  food: [id: number, x: number, y: number, radius: number, mass: number, source?: string, trail?: 1 | null, expiresMs?: number][]
   food_radius: number
   score: number
   result?: { score: number; kills: number; max_mass: number; played_at: string } | null
@@ -87,6 +87,7 @@ export function interpolate(frames: Snapshot[], time: number) {
 
 export class PlayerPrediction {
   angle = 0
+  radius = 11
   body: Point[] = []
   contour: Point[] = []
   correction = 0
@@ -114,6 +115,7 @@ export class PlayerPrediction {
       this.body = latest.snake.body.slice()
       this.path = this.body.slice()
       this.angle = latest.snake.angle
+      this.radius = latest.snake.radius
       this.length = latest.snake.length
       this.sampleBody(latest.max_segments, latest.segment_spacing)
       return
@@ -138,6 +140,7 @@ export class PlayerPrediction {
     const gain = Math.min(1 - Math.exp(-seconds * (this.pending < 0 ? 8 : 4)), 36 * seconds / (error || 1))
     this.correction = error * gain
     this.length += clamp(latest.snake.length - this.length, latest.tail_growth_rate * seconds)
+    this.radius += (latest.snake.radius - this.radius) * (1 - Math.exp(-seconds * 30))
     this.follow([nextX + dx * gain, nextY + dy * gain], latest.max_segments, latest.segment_spacing)
   }
 

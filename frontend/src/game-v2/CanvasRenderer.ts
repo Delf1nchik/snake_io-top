@@ -7,9 +7,16 @@ import { botLabel, interpolateBots } from './bots.ts'
 export class Camera {
   x = 0
   y = 0
-  follow([x, y]: Point) {
+  zoom = 1
+  private lastTime?: number
+
+  follow([x, y]: Point, radius: number, time: number) {
     this.x = x
     this.y = y
+    const target = 1 / (1 + .045 * Math.max(0, radius - 11))
+    const dt = Math.min(100, Math.max(0, time - (this.lastTime ?? time)))
+    this.zoom += (target - this.zoom) * (this.lastTime === undefined ? 1 : 1 - Math.exp(-dt / 320))
+    this.lastTime = time
   }
 }
 
@@ -47,18 +54,22 @@ export class CanvasRenderer {
   draw(player: PlayerPrediction, map: Snapshot, frames: Snapshot[], time: number) {
     const ctx = this.context
     const canvas = ctx.canvas
-    const w = canvas.clientWidth
-    const h = canvas.clientHeight
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
     const dpr = Math.min(devicePixelRatio, 2)
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr)
-      canvas.height = Math.round(h * dpr)
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
     }
     // В финальном кадре камера, боты и выпавшая еда относятся к одному снимку.
     const center = map.death_reason ? map.snake.body[0] : player.body[0]
-    this.camera.follow(center)
-    const { x, y } = this.camera
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    this.camera.follow(center, map.death_reason ? map.snake.radius : player.radius, time)
+    const { x, y, zoom } = this.camera
+    // Размер поля зрения в мировых единицах. Центр в CSS-пикселях
+    // остаётся прежним, поэтому угол мыши не зависит от масштаба.
+    const w = width / zoom
+    const h = height / zoom
+    ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, 0, 0)
     ctx.fillStyle = '#090f18'
     ctx.fillRect(0, 0, w, h)
     ctx.translate(w / 2 - x, h / 2 - y)
@@ -80,25 +91,26 @@ export class CanvasRenderer {
     ctx.lineWidth = 4
     ctx.strokeRect(0, 0, map.width, map.height)
 
-    this.food.draw(ctx, map, this.head, x, y, w, h)
+    this.food.draw(ctx, map, this.head, x, y, w, h, map.death_reason ? map.time_ms : time)
 
     const bots = map.death_reason
       ? interpolateBots([map], map.time_ms, center, w, h)
       : interpolateBots(frames, time, center, w, h)
     for (const bot of bots) {
       const alpha = this.intensity(bot.id, bot.generation, bot.boosting, time)
-      this.drawSnake(bot.contour, bot.angle, bot.length, map, bot.color, alpha, time, bot.skin)
+      this.drawSnake(bot.contour, bot.angle, bot.length, bot.radius, map, bot.color, alpha, time, bot.skin)
       const [hx, hy] = bot.contour[0]
       if (Math.abs(hx - x) <= w / 2 && Math.abs(hy - y) <= h / 2) {
         const label = botLabel(bot.name, bot.role)
-        ctx.font = '600 11px system-ui'
+        const labelY = hy - bot.radius - 6 / zoom
+        ctx.font = `600 ${11 / zoom}px system-ui`
         ctx.textAlign = 'center'
         ctx.strokeStyle = '#090f18'
-        ctx.lineWidth = 3
+        ctx.lineWidth = 3 / zoom
         ctx.lineJoin = 'round'
-        ctx.strokeText(label.text, hx, hy - 17)
+        ctx.strokeText(label.text, hx, labelY)
         ctx.fillStyle = label.color
-        ctx.fillText(label.text, hx, hy - 17)
+        ctx.fillText(label.text, hx, labelY)
       }
     }
     if (map.death_reason) return
@@ -107,25 +119,26 @@ export class CanvasRenderer {
     gradient.addColorStop(0, this.tail)
     gradient.addColorStop(1, this.head)
     const alpha = this.intensity(0, 0, map.snake.boosting, time)
-    this.drawSnake(player.contour, player.angle, player.visibleLength, map, this.head, alpha, time, this.pattern, gradient)
+    this.drawSnake(player.contour, player.angle, player.visibleLength, player.radius, map, this.head, alpha, time, this.pattern, gradient)
   }
 
-  private drawSnake(points: Point[], angle: number, length: number, map: Snapshot, color: string,
+  private drawSnake(points: Point[], angle: number, length: number, radius: number, map: Snapshot, color: string,
     alpha: number, time: number, skin?: string, gradient?: CanvasGradient) {
     const ctx = this.context
     ctx.save()
     ctx.beginPath()
     traceBody(ctx, points, length / map.segment_spacing)
-    const diameter = map.snake.radius * 2
+    const diameter = radius * 2
+    const scale = radius / 11
     // Используем один путь для ореола, скина и бегущего блика.
     if (alpha > 0) {
       ctx.lineCap = ctx.lineJoin = 'round'
       ctx.strokeStyle = color
       ctx.globalAlpha = .12 * alpha
-      ctx.lineWidth = diameter + 14
+      ctx.lineWidth = diameter + 14 * scale
       ctx.stroke()
       ctx.globalAlpha = .28 * alpha
-      ctx.lineWidth = diameter + 6
+      ctx.lineWidth = diameter + 6 * scale
       ctx.stroke()
       ctx.globalAlpha = 1
     }
@@ -134,7 +147,7 @@ export class CanvasRenderer {
       ctx.strokeStyle = '#fff'
       ctx.globalAlpha = .55 * alpha
       ctx.lineCap = 'round'
-      ctx.lineWidth = 5
+      ctx.lineWidth = 5 * scale
       ctx.setLineDash([22, 86])
       ctx.lineDashOffset = -(time * .2 % 108)
       ctx.stroke()
@@ -142,6 +155,7 @@ export class CanvasRenderer {
     }
     ctx.translate(...points[0])
     ctx.rotate(angle)
+    ctx.scale(scale, scale)
     for (const side of [-1, 1]) {
       ctx.fillStyle = '#fff'
       ctx.beginPath()

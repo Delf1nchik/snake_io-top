@@ -1,5 +1,7 @@
 import type { Snapshot } from './motion.ts'
 
+const fadeMs = 2000
+
 const palettes: Record<number, string[]> = {
   2: ['#60d6ff', '#6ee7c2', '#999fff', '#88eaff'],
   4: ['#fc89b9', '#cd8bff', '#ee73f2'],
@@ -17,10 +19,15 @@ export function foodTint(id: number, mass: number, source: string | undefined, p
 export class FoodRenderer {
   private sprites = new Map<string, HTMLCanvasElement>()
 
-  draw(ctx: CanvasRenderingContext2D, map: Snapshot, player: string, x: number, y: number, w: number, h: number) {
-    for (const [id, fx, fy, radius = map.food_radius, mass = 2, source, trail] of map.food) {
+  draw(ctx: CanvasRenderingContext2D, map: Snapshot, player: string, x: number, y: number, w: number, h: number,
+    time: number) {
+    const opacity = ctx.globalAlpha
+    for (const [id, fx, fy, radius = map.food_radius, mass = 2, source, trail, expiresMs] of map.food) {
       const extent = source && !trail ? radius * 2 : radius
       if (Math.abs(fx - x) > w / 2 + extent || Math.abs(fy - y) > h / 2 + extent) continue
+      // TTL идёт по времени симуляции. Старые снимки без срока остаются непрозрачными.
+      const fade = expiresMs === undefined ? 1 : Math.min(1, (expiresMs - time) / fadeMs)
+      if (fade <= 0) continue
       const color = foodTint(id, mass, source, player)
       const key = color + ':' + radius + (trail ? ':trail' : source ? ':drop' : '')
       let sprite = this.sprites.get(key)
@@ -53,7 +60,9 @@ export class FoodRenderer {
         brush.fill()
         this.sprites.set(key, sprite)
       }
+      if (fade < 1) ctx.globalAlpha = opacity * fade
       ctx.drawImage(sprite, fx - extent, fy - extent, extent * 2, extent * 2)
+      if (fade < 1) ctx.globalAlpha = opacity
     }
   }
 }

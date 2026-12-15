@@ -3,21 +3,23 @@ require_relative "swept_contact"
 
 module GameV2
   class Collisions
-    RADIUS = Config::BODY_RADIUS
-    CONTACT = 2 * RADIUS
     CELL = Config::COLLISION_CELL_SIZE
     SIMULTANEOUS = 1e-7
     PRIORITY = { head_collision: 0, wall: 1, body_collision: 2 }.freeze
 
     def initialize(previous)
       @previous = previous
+      @largest = previous.each_key.map(&:radius).max
       @order = previous.keys.each_with_index.to_h
       @grid = Hash.new { |hash, cell| hash[cell] = [] }
       previous.each_key do |snake|
         head = motion(snake, 0)
         index([snake, :head_collision, head, head])
-        (0...[snake.body.size, previous.fetch(snake).size].max - 1).each do |i|
-          index([snake, :body_collision, motion(snake, i), motion(snake, i + 1)])
+        start = head
+        (1...[snake.body.size, previous.fetch(snake).size].max).each do |i|
+          finish = motion(snake, i)
+          index([snake, :body_collision, start, finish])
+          start = finish
         end
       end
     end
@@ -26,20 +28,23 @@ module GameV2
       impacts = []
       @previous.each_key do |snake|
         head = motion(snake, 0)
-        search = bounds(head, CONTACT)
-        if (time = wall_impact(head))
+        # В сетке лежат оси сегментов. Захватываем соседние клетки с запасом
+        # под самую толстую змею, а контакт проверяем по радиусам конкретной пары.
+        search = bounds(head, snake.radius + @largest)
+        if (time = wall_impact(head, snake.radius))
           impacts << [time, :wall, snake, nil]
         end
-        cells(search).flat_map { |cell| @grid.fetch(cell, []) }.uniq.each do |other, reason, a, b, rect|
+        cells(search).flat_map { |cell| @grid.fetch(cell, []) }.uniq(&:object_id).each do |other, reason, a, b, rect|
           next if snake.equal?(other)
           next unless overlap?(search, rect)
 
+          contact = snake.radius + other.radius
           if reason == :head_collision
             next if @order[snake] > @order[other]
 
-            time = SweptContact.circle(SweptContact.relative(head, a), CONTACT)
+            time = SweptContact.circle(SweptContact.relative(head, a), contact)
           else
-            time = SweptContact.capsule(SweptContact.relative(head, a), SweptContact.relative(head, b), CONTACT)
+            time = SweptContact.capsule(SweptContact.relative(head, a), SweptContact.relative(head, b), contact)
           end
           impacts << [time, reason, snake, other] if time
         end
@@ -82,24 +87,24 @@ module GameV2
       deaths
     end
 
-    def wall_impact((start, finish))
+    def wall_impact((start, finish), radius)
       time = nil
       [Config::MAP_WIDTH, Config::MAP_HEIGHT].each_with_index do |extent, axis|
         from = start[axis]
         to = finish[axis]
-        return 0.0 unless from.between?(RADIUS, extent - RADIUS)
-        next if to.between?(RADIUS, extent - RADIUS)
+        return 0.0 unless from.between?(radius, extent - radius)
+        next if to.between?(radius, extent - radius)
 
-        edge = to < RADIUS ? RADIUS : extent - RADIUS
+        edge = to < radius ? radius : extent - radius
         contact = (edge - from).fdiv(to - from)
         time = contact if !time || contact < time
       end
       time
     end
 
-    def self.outside?(point)
-      !point.x.between?(RADIUS, Config::MAP_WIDTH - RADIUS) ||
-        !point.y.between?(RADIUS, Config::MAP_HEIGHT - RADIUS)
+    def self.outside?(point, radius = Config::BODY_RADIUS)
+      !point.x.between?(radius, Config::MAP_WIDTH - radius) ||
+        !point.y.between?(radius, Config::MAP_HEIGHT - radius)
     end
 
     def index(entry)
