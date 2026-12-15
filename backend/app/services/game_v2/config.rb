@@ -38,5 +38,10 @@ module GameV2
     BOOST_MULTIPLIER = 1.9
     BOOST_MASS_PER_SECOND = 2.0
     BOOST_TIMEOUT_MS = 350
+    TRAIL_COST = 0.5
+    TRAIL_MASS = 0.4
+    TRAIL_RADIUS = 3
+    TRAIL_TTL = 8 * TICK_HZ
+    MAX_TRAIL = 64
   end
 end

@@ -36,6 +36,8 @@ module GameV2
       @turn_bias = id.even? ? -1 : 1
       @strategy_interval = 3 + id % 6
       @wander_ticks = 64 + id * 3
+      @separation_range = profile == :cautious ? 245 + id % 4 * 12 : SEPARATION_RANGE
+      @avoidance *= 1.15 if profile == :cautious
       @respawn_at = 0
     end
 
@@ -46,6 +48,9 @@ module GameV2
       @target = nil
       @target_key = nil
       @waypoint = nil
+      @route = 0
+      @hunt_until = @rest_until = 0
+      @attack_boost = false
       @separation = 0.0
       @boost = false
       @mode = :cruise
@@ -67,7 +72,7 @@ module GameV2
     def decide(grid, food, tick, claims = {})
       @boost = false
       if (tick + id) % strategy_interval == 0
-        choose_target(grid, food, claims)
+        choose_target(grid, food, claims, tick)
       end
       separation = separate(grid)
       escape = avoid(grid)
@@ -76,6 +81,7 @@ module GameV2
         snake.target_angle = escape
       elsif @target
         @mode = @strategy
+        @boost = @attack_boost && snake.mass > Config::MIN_MASS + 2
         aim_at(@target, separation)
       else
         @mode = :roam
@@ -85,15 +91,28 @@ module GameV2
 
     private
 
-    def choose_target(grid, food, claims)
+    def choose_target(grid, food, claims, tick)
       head = snake.head
       previous_key = target_key
       @target = nil
       @target_key = nil
+      @attack_boost = false
+      return if profile == :explorer
+      return if profile == :aggressor && intercept(grid, claims, previous_key, tick)
+
       best = Float::INFINITY
-      food_distance = Float::INFINITY
+      clusters = Hash.new(0)
+      if profile == :gatherer
+        grid.each_food(head, @food_range) do |index|
+          _, x, y, _, amount = food[index]
+          next if (x - head.x)**2 + (y - head.y)**2 > @food_range**2
+
+          clusters[x.div(120) * 32 + y.div(120)] += amount || Config::FOOD_MASS
+        end
+      end
       grid.each_food(head, @food_range) do |index|
-        key, x, y, _, mass, source = food[index]
+        key, x, y, _, mass, source, trail = food[index]
+        next if trail
         dx, dy = x - head.x, y - head.y
         turn = (Math.atan2(dy, dx) - snake.angle + Math::PI) % Snake::FULL_TURN - Math::PI
         distance = Math.hypot(dx, dy)
@@ -102,43 +121,70 @@ module GameV2
         preference = 16 * (1 - Math.cos(Math.atan2(dy, dx) - preferred_angle))
         # Ценность сокращает только условную дистанцию, не штраф за толпу или поворот.
         value = Math.sqrt((mass || Config::FOOD_MASS).to_f / Config::FOOD_MASS)
-        value *= 1.25 if source
+        if profile == :gatherer
+          # Суммируем ценность участка один раз за решение, без попарного обхода еды.
+          nearby = clusters[x.div(120) * 32 + y.div(120)] - (mass || Config::FOOD_MASS)
+          value *= 1 + [nearby / (12.0 + id), 1.6].min
+          value *= 2.4 if source
+        end
         cost = distance / value + turn.abs * @turn_cost + preference + claim_cost(key, previous_key, claims)
         next if cost >= best
 
-        cost += @crowd_cost * density(grid, x, y)
+        crowd = density(grid, x, y)
+        next if profile == :cautious && crowd.positive?
+        cost += @crowd_cost * crowd
         next unless cost < best
 
         best = cost
-        food_distance = distance
         @strategy = :feed
         @target = [x, y]
         @target_key = key
       end
-      return if food_distance < 120 || @aggression.zero?
+    end
 
-      # Если рядом нет удобной еды, пробуем пересечь курс соперника с запасом.
-      grid.each_head(head.x, head.y, 250) do |other|
-        next if other == snake
+    def intercept(grid, claims, previous, tick)
+      return false if tick < @rest_until
+      if previous.is_a?(Snake) && tick >= @hunt_until
+        @rest_until = tick + 18 + id
+        return false
+      end
+
+      head = snake.head
+      best = Float::INFINITY
+      range = 420 + 100 * @aggression
+      grid.each_head(head.x, head.y, range) do |other|
+        next if other == snake || !other.alive?
         point = other.head
-        next if Math.cos(other.angle - snake.angle) < -0.5
+        distance = Math.hypot(point.x - head.x, point.y - head.y)
+        next unless distance.between?(55, range)
+        next if Math.cos(other.angle - snake.angle) < -0.65
 
-        x = point.x + Math.cos(other.angle) * 125
-        y = point.y + Math.sin(other.angle) * 125
+        # Выходим поперёк курса с индивидуальной погрешностью упреждения.
+        # При погоне сзади обходим тело сбоку, пока не выйдем вперёд.
+        fx, fy = Math.cos(other.angle), Math.sin(other.angle)
+        along = (head.x - point.x) * fx + (head.y - point.y) * fy
+        side = (head.y - point.y) * fx - (head.x - point.x) * fy
+        lead = (distance * 0.8).clamp(115, 225) * @aggression
+        flank = side.abs < 5 ? @turn_bias : side <=> 0
+        offset = along < -15 ? flank * 90 : -flank * 40
+        x = point.x + fx * lead - fy * offset
+        y = point.y + fy * lead + fx * offset
         next unless x.between?(100, Config::MAP_WIDTH - 100) && y.between?(100, Config::MAP_HEIGHT - 100)
 
-        distance = Math.hypot(x - head.x, y - head.y)
-        next unless distance.between?(60, 110)
-        next if Math.cos(Math.atan2(y - head.y, x - head.x) - snake.angle) < 0.6
-
-        cost = (distance + @crowd_cost * density(grid, x, y) + claim_cost(other, previous_key, claims)) / @aggression
+        facing = Math.cos(Math.atan2(y - head.y, x - head.x) - snake.angle)
+        next if facing < -0.25
+        cost = distance + (1 - facing) * 80 + claim_cost(other, previous, claims)
+        cost -= 400 if previous == other
         next unless cost < best
 
         best = cost
+        @attack_boost = facing > 0.82 && distance > 105 && !other.boosting
         @strategy = :intercept
         @target = [x, y]
         @target_key = other
       end
+      @hunt_until = tick + 40 + id % 5 * 8 if @target && previous != target_key
+      !!@target
     end
 
     def claim_cost(key, previous_key, claims)
@@ -150,11 +196,12 @@ module GameV2
 
     def density(grid, x, y)
       count = 0
-      grid.each_head(x, y, 100) do |other|
+      radius = profile == :cautious ? 190 : 100
+      grid.each_head(x, y, radius) do |other|
         next if other == snake
 
         head = other.head
-        count += 1 if (head.x - x)**2 + (head.y - y)**2 < 100**2
+        count += 1 if (head.x - x)**2 + (head.y - y)**2 < radius**2
       end
       count
     end
@@ -167,6 +214,13 @@ module GameV2
       head = snake.head
       if !@waypoint || tick >= @waypoint_until || Math.hypot(@waypoint[0] - head.x, @waypoint[1] - head.y) < 70
         heading = preferred_angle + @turn_bias * (tick / @wander_ticks) * 0.75
+        if profile == :explorer
+          @route += 1
+          heading = preferred_angle + @route * @turn_bias * (1.3 + id % 3 * 0.31)
+          @waypoint_until = tick + 72 + id % 3 * 15
+          return @waypoint = [(head.x + Math.cos(heading) * 780).clamp(180, Config::MAP_WIDTH - 180),
+            (head.y + Math.sin(heading) * 780).clamp(180, Config::MAP_HEIGHT - 180)]
+        end
         x = (head.x + Math.cos(heading) * 430).clamp(170, Config::MAP_WIDTH - 170)
         y = (head.y + Math.sin(heading) * 430).clamp(170, Config::MAP_HEIGHT - 170)
         @waypoint = [x, y]
@@ -179,17 +233,17 @@ module GameV2
       head = snake.head
       fx, fy = Math.cos(snake.angle), Math.sin(snake.angle)
       pressure = 0.0
-      grid.each_head(head.x, head.y, SEPARATION_RANGE) do |other|
+      grid.each_head(head.x, head.y, @separation_range) do |other|
         next if other == snake
 
         dx, dy = other.head.x - head.x, other.head.y - head.y
         distance = Math.hypot(dx, dy)
-        next unless distance.positive? && distance < SEPARATION_RANGE
+        next unless distance.positive? && distance < @separation_range
 
         side = (dy * fx - dx * fy) / distance
         # При курсе точно в хвост выбираем устойчивую сторону обгона.
         side = -@turn_bias * 0.5 if side.abs < 0.1 && dx * fx + dy * fy > 0
-        pressure -= side * (1 - distance / SEPARATION_RANGE)
+        pressure -= side * (1 - distance / @separation_range)
       end
       # Фильтр подавляет скачки при пересечении границы соседства.
       desired = (pressure * @separation_weight).clamp(-0.45, 0.45)

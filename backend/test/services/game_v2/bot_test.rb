@@ -54,7 +54,7 @@ module GameV2
       assert_equal :escape, @bot.mode
     end
 
-    def test_interception_yields_to_nearby_food
+    def test_interception_persists_despite_nearby_food
       opponent = Snake.new(x: 590, y: 375, angle: Math::PI / 2)
       bot = Bot.new(9, Random.new(42))
       bot.spawn(Snake.new(x: 500, y: 500))
@@ -62,7 +62,8 @@ module GameV2
       assert_equal :intercept, bot.mode
       food = [[1, 540, 500]]
       bot.decide(Neighborhood.new(food, [opponent]), food, 9)
-      assert_equal :feed, bot.mode
+      assert_equal :intercept, bot.mode
+      assert_same opponent, bot.target_key
     end
 
     def test_death_and_delayed_generation_change

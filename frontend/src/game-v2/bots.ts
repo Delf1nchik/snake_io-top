@@ -64,7 +64,8 @@ export function interpolateBots(frames: Snapshot[], time: number, camera: Point,
       const [tx, ty] = support(target, i, spacing)
       contour.push([x + (tx - x) * ratio + dx, y + (ty - y) * ratio + dy])
     }
-    result.push({ contour, angle, length, color: bot.color, skin: bot.skin, name: bot.name, role: bot.role })
+    result.push({ contour, angle, length, color: bot.color, skin: bot.skin, name: bot.name, role: bot.role,
+      id: bot.id, generation: bot.generation, boosting: bot.boosting })
   }
   return result
 }

@@ -18,11 +18,11 @@ export class FoodRenderer {
   private sprites = new Map<string, HTMLCanvasElement>()
 
   draw(ctx: CanvasRenderingContext2D, map: Snapshot, player: string, x: number, y: number, w: number, h: number) {
-    for (const [id, fx, fy, radius = map.food_radius, mass = 2, source] of map.food) {
-      const extent = source ? radius * 2 : radius
+    for (const [id, fx, fy, radius = map.food_radius, mass = 2, source, trail] of map.food) {
+      const extent = source && !trail ? radius * 2 : radius
       if (Math.abs(fx - x) > w / 2 + extent || Math.abs(fy - y) > h / 2 + extent) continue
       const color = foodTint(id, mass, source, player)
-      const key = color + ':' + radius + (source ? ':drop' : '')
+      const key = color + ':' + radius + (trail ? ':trail' : source ? ':drop' : '')
       let sprite = this.sprites.get(key)
       if (!sprite) {
         sprite = document.createElement('canvas')
@@ -30,7 +30,7 @@ export class FoodRenderer {
         const brush = sprite.getContext('2d')!
         brush.scale(2, 2)
         brush.translate(extent, extent)
-        if (source) {
+        if (source && !trail) {
           const halo = brush.createRadialGradient(0, 0, radius, 0, 0, extent)
           halo.addColorStop(0, color + '80')
           halo.addColorStop(1, color + '00')
@@ -39,12 +39,17 @@ export class FoodRenderer {
         }
         brush.fillStyle = color
         brush.beginPath()
-        brush.arc(0, 0, radius, 0, Math.PI * 2)
+        if (trail) {
+          brush.rotate(Math.PI / 4)
+          brush.rect(-radius * .7, -radius * .7, radius * 1.4, radius * 1.4)
+        } else {
+          brush.arc(0, 0, radius, 0, Math.PI * 2)
+        }
         brush.fill()
         brush.fillStyle = source ? '#fff' : '#ffffffa0'
         const offset = source ? 0 : -radius * .25
         brush.beginPath()
-        brush.arc(offset, offset, radius * (source ? .56 : .32), 0, Math.PI * 2)
+        brush.arc(offset, offset, radius * (source && !trail ? .56 : .32), 0, Math.PI * 2)
         brush.fill()
         this.sprites.set(key, sprite)
       }

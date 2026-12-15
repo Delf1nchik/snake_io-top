@@ -2,6 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { foodTint } from '../src/game-v2/food.ts'
 import { paintBody, patterns } from '../src/game-v2/skin.ts'
+import { CanvasRenderer } from '../src/game-v2/CanvasRenderer.ts'
+
+test('boost fades per snake and resets on respawn', () => {
+  const renderer = new CanvasRenderer({ getContext: () => ({}) })
+  assert.equal(renderer.intensity(1, 1, false, 0), 0)
+  assert.equal(renderer.intensity(1, 1, true, 80), .5)
+  assert.equal(renderer.intensity(1, 1, true, 160), 1)
+  assert.equal(renderer.intensity(1, 1, false, 240), .5)
+  assert.equal(renderer.intensity(1, 2, false, 250), 0)
+  assert.equal(renderer.intensity(0, 0, false, 250), 0)
+})
 
 test('food palettes are stable and drops inherit the owner color', () => {
   for (const mass of [2, 4, 8, 16]) {

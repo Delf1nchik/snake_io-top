@@ -9,7 +9,7 @@ export type Snapshot = {
   ack_sequence: number
   width: number
   height: number
-  food: [id: number, x: number, y: number, radius: number, mass: number, source?: string][]
+  food: [id: number, x: number, y: number, radius: number, mass: number, source?: string, trail?: 1][]
   food_radius: number
   score: number
   result?: { score: number; kills: number; max_mass: number; played_at: string } | null

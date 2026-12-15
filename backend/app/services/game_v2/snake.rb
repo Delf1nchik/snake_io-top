@@ -16,6 +16,7 @@ module GameV2
       self.target_angle = angle
       @angle = target_angle
       @mass = Config::INITIAL_MASS
+      @trail_credit = 0.0
       @max_mass = @mass
       @kills = 0
       @boosting = false
@@ -69,6 +70,13 @@ module GameV2
       @boosting = false
     end
 
+    def release_trail?
+      return false unless boosting && @trail_credit + 1e-9 >= Config::TRAIL_COST
+
+      @trail_credit -= Config::TRAIL_COST
+      true
+    end
+
     def step!(boost: false)
       return unless alive?
 
@@ -77,7 +85,11 @@ module GameV2
       @angle = (angle + delta.clamp(-MAX_TURN, MAX_TURN)) % FULL_TURN
       cost = Config::BOOST_MASS_PER_SECOND * Config::STEP_SECONDS
       @boosting = boost && mass - Config::MIN_MASS >= cost - 1e-9
-      @mass = [mass - cost, Config::MIN_MASS].max if boosting
+      if boosting
+        remaining = [mass - cost, Config::MIN_MASS].max
+        @trail_credit += mass - remaining
+        @mass = remaining
+      end
       distance = STEP_DISTANCE * (boosting ? Config::BOOST_MULTIPLIER : 1)
       head.x += Math.cos(angle) * distance
       head.y += Math.sin(angle) * distance

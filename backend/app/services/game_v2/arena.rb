@@ -15,6 +15,7 @@ module GameV2
       @food_id = 0
       @food = Array.new(food_count) { spawn_food }
       @death_food = {}
+      @trails = {}
       @bots = Array.new(bot_count) { |i| Bot.new(i + 1, random) }
       @controllers = {}
       respawn
@@ -48,6 +49,7 @@ module GameV2
       # Стабильный порядок разрешает равные цели независимо от порядка массива.
       living = snakes.select(&:alive?).sort_by { |s| @controllers[s]&.id || 0 }
       expire_drops
+      expire_trails
       grid = Neighborhood.new(food, living)
       claims = Hash.new(0)
       bots.each { |bot| claims[bot.target_key] += 1 if bot.snake&.alive? && bot.target_key }
@@ -72,6 +74,8 @@ module GameV2
         living.each { |entrant| collect_food(entrant, *previous.fetch(entrant).first, grid) unless deaths.key?(entrant) }
         living.each { |entrant| kill(entrant, deaths[entrant]) if deaths[entrant] }
       end
+      living.each { |entrant| leave_trail(entrant) if entrant.release_trail? }
+      expire_trails if @trails.size > Config::MAX_TRAIL
       food.compact!
       @tick += 1
     end
@@ -176,7 +180,31 @@ module GameV2
         @death_food.shift while @death_food.first&.last&.at(1) == group
         removed = true
       end
-      food.delete_if { |item| item && item[5] && !@death_food.key?(item.first) } if removed
+      food.delete_if { |item| item && item[5] && !item[6] && !@death_food.key?(item.first) } if removed
+    end
+
+    def leave_trail(entrant)
+      tail = entrant.body.last
+      previous = entrant.body[-2]
+      angle = Math.atan2(tail.y - previous.y, tail.x - previous.x)
+      offset = Config::BODY_RADIUS + Config::TRAIL_RADIUS
+      radius = Config::TRAIL_RADIUS
+      x = (tail.x + Math.cos(angle) * offset).round.clamp(radius, Config::MAP_WIDTH - radius)
+      y = (tail.y + Math.sin(angle) * offset).round.clamp(radius, Config::MAP_HEIGHT - radius)
+      id = @food_id += 1
+      @trails[id] = [tick + 1 + Config::TRAIL_TTL, entrant]
+      food << [id, x, y, radius, Config::TRAIL_MASS, @controllers[entrant]&.color || "player", 1]
+    end
+
+    def expire_trails
+      removed = false
+      while (first = @trails.first)
+        break if @trails.size <= Config::MAX_TRAIL && first.last.first > tick
+
+        @trails.shift
+        removed = true
+      end
+      food.delete_if { |item| item && item[6] && !@trails.key?(item.first) } if removed
     end
 
     def collect_food(entrant, x, y, grid)
@@ -191,6 +219,14 @@ module GameV2
         t = (((fx - x) * dx + (fy - y) * dy) / distance_squared).clamp(0, 1)
         next if (fx - x - t * dx)**2 + (fy - y - t * dy)**2 > radius_squared
 
+        if (trail = @trails[id])
+          next if trail.last.equal?(entrant)
+
+          entrant.eat!(mass, points: 0)
+          @trails.delete(id)
+          food[index] = nil
+          next
+        end
         drop = @death_food.delete(id)
         entrant.eat!(mass, points: drop ? drop.last : Config::FOOD_SCORE)
         food[index] = drop ? nil : spawn_food
