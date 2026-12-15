@@ -41,7 +41,9 @@ export class CanvasRenderer {
       canvas.width = Math.round(w * dpr)
       canvas.height = Math.round(h * dpr)
     }
-    this.camera.follow(player.body[0])
+    // В финальном кадре камера, боты и выпавшая еда относятся к одному снимку.
+    const center = map.death_reason ? map.snake.body[0] : player.body[0]
+    this.camera.follow(center)
     const { x, y } = this.camera
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = '#090f18'
@@ -67,7 +69,10 @@ export class CanvasRenderer {
 
     this.food.draw(ctx, map, this.head, x, y, w, h)
 
-    for (const bot of interpolateBots(frames, time, player.body[0], w, h)) {
+    const bots = map.death_reason
+      ? interpolateBots([map], map.time_ms, center, w, h)
+      : interpolateBots(frames, time, center, w, h)
+    for (const bot of bots) {
       this.drawSnake(bot.contour, bot.angle, bot.length, map, bot.color, bot.skin)
       const [hx, hy] = bot.contour[0]
       if (Math.abs(hx - x) <= w / 2 && Math.abs(hy - y) <= h / 2) {

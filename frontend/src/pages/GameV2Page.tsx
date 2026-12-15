@@ -9,6 +9,12 @@ import { waitForMatchResult } from '../game-v2/network'
 import { useAuthStore } from '../store/authStore'
 import type { MatchSummary } from '../types'
 
+const deathLabels = {
+  wall: 'Столкновение с границей арены',
+  body_collision: 'Столкновение с телом соперника',
+  head_collision: 'Столкновение головами',
+}
+
 export function GameV2Page() {
   const token = useAuthStore(state => state.token)
   const nickname = useAuthStore(state => state.user?.nickname ?? 'Вы')
@@ -59,6 +65,7 @@ export function GameV2Page() {
     </aside>}
     {debug && <pre ref={panel} className="pointer-events-none absolute bottom-5 left-5 rounded-lg bg-slate-950/80 p-3 text-xs leading-5 text-emerald-200" />}
     {result && <Modal title="Матч завершён">
+        {result.death_reason && <p className="mb-2 text-sm text-slate-300">{deathLabels[result.death_reason]}</p>}
         <p className="text-3xl font-bold">Счёт {result.score}</p>
         {stats && <p className="mt-1 text-slate-300">Убийства {stats.kills} · Макс. масса {stats.max_mass}</p>}
         <p role="status" className="mt-2 text-sm text-emerald-200">

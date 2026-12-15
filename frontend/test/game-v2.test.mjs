@@ -1,3 +1,4 @@
+import { CanvasRenderer } from '../src/game-v2/CanvasRenderer.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SnapshotBuffer, RenderClock, PlayerPrediction, interpolate } from '../src/game-v2/motion.ts'
@@ -182,4 +183,55 @@ test('a terminal snapshot stops prediction even after a long pause', () => {
   player.update(buffer, clock, 2500, 1, true)
   assert.deepEqual(player.body[0], head)
   assert.equal(player.correction, 0)
+})
+
+test('a delayed bot can look clear at the instant of server contact and the final frame uses one snapshot', () => {
+  const prior = snapshot(1)
+  const terminal = { ...snapshot(3), death_reason: 'body_collision' }
+  const bot = x => ({
+    ...prior.snake, id: 1, generation: 1, name: 'Иней', role: 'gatherer',
+    color: '#abc123', body: Array.from({ length: 10 }, (_, i) => [x, 200 + i * 14]),
+  })
+  // За 100 мс ускоренный бот сдвигается на 19,76 единицы.
+  prior.bots = [bot(459.76)]
+  terminal.bots = [bot(440)]
+  terminal.snake.body[0] = [418, 200]
+  terminal.snake.radius = 11
+  terminal.food = []
+  terminal.width = 1000
+  terminal.height = 600
+  const frames = [prior, terminal]
+  assert.ok(interpolateBots(frames, prior.time_ms, [418, 200], 800, 600)[0].contour[0][0] - 418 > 22)
+  assert.equal(terminal.bots[0].body[0][0] - 418, 22)
+
+  const labels = []
+  const context = new Proxy({
+    fillText: (...args) => labels.push(args),
+    canvas: { clientWidth: 800, clientHeight: 600, width: 800, height: 600 },
+  }, { get: (target, key) => target[key] ?? (() => {}) })
+  const renderer = new CanvasRenderer({ getContext: () => context })
+  const oldDpr = globalThis.devicePixelRatio
+  globalThis.devicePixelRatio = 1
+  try {
+    renderer.draw({ body: [[416, 200]] }, terminal, frames, prior.time_ms)
+    assert.equal(renderer.camera.x, 418)
+    assert.deepEqual(labels, [['Иней · Собиратель', 440, 183]])
+  } finally {
+    globalThis.devicePixelRatio = oldDpr
+  }
+})
+
+test('smoothing pulls a body bend inward relative to the server capsule axis', () => {
+  const turn = 14 * Math.PI / 180
+  const dx = 14 * Math.cos(turn)
+  const dy = 14 * Math.sin(turn)
+  const curves = []
+  traceBody({ moveTo() {}, quadraticCurveTo: (...args) => curves.push(args) },
+    [[-2 * dx, 2 * dy], [-dx, dy], [0, 0], [dx, dy], [2 * dx, 2 * dy]], 3)
+  // Серверная ось содержит вершину (0, 0). Середина квадратичной
+  // кривой между (-dx/2, dy/2) и (dx/2, dy/2) лежит выше на dy/4.
+  const [cx, cy, x, y] = curves[1]
+  assert.deepEqual([cx, cy, x, y], [0, 0, dx / 2, dy / 2])
+  const visualGapAtTangency = dy / 4
+  assert.ok(visualGapAtTangency > .84 && visualGapAtTangency < .85)
 })

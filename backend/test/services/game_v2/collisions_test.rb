@@ -105,6 +105,17 @@ module GameV2
       assert_nil SweptContact.capsule(a, b, 22)
     end
 
+    def test_tail_cap_contact_with_stationary_body_during_boost
+      [22.0, 22.001].each do |gap|
+        defender = Snake.new(x: 626, y: 500)
+        attacker = Snake.new(x: 496, y: 500 + gap)
+        prior = [attacker, defender].to_h { |snake| [snake, snake.body.map(&:to_a)] }
+        attacker.step!(boost: true)
+        expected = gap == 22.0 ? { attacker => :body_collision } : {}
+        assert_equal expected, Collisions.new(prior).resolve
+      end
+    end
+
     def test_spawn_fits_inside_and_avoids_existing_body
       arena = Arena.new(food_count: 0)
       entrant = arena.add_snake
