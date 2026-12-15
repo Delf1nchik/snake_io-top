@@ -19,7 +19,10 @@ module GameV2
       assert_includes 70..74, active
       assert_equal :roam, bot.mode
       danger = Snake.new(x: 1590, y: 1200, angle: Math::PI)
-      bot.decide(Neighborhood.new([], [danger]), [], 81)
+      grid = Neighborhood.new([], [danger])
+      bot.decide(grid, [], 81)
+      refute_equal :escape, bot.mode
+      bot.decide(grid, [], 81 + bot.reaction_ticks)
       assert_equal :escape, bot.mode
       refute bot.boost
     end
@@ -39,9 +42,77 @@ module GameV2
       neighbor = Snake.new(x: 1600, y: 1255, angle: Math::PI / 2)
       grid = Neighborhood.new([], [neighbor])
       gatherer, cautious = [1, 14].map { |id| spawn(id) }
-      [gatherer, cautious].each { |bot| bot.decide(grid, [], 0) }
+      [gatherer, cautious].each do |bot|
+        bot.decide(grid, [], 0)
+        bot.decide(grid, [], cautious.reaction_ticks)
+      end
       assert_equal :escape, cautious.mode
       refute_equal :escape, gatherer.mode
+    end
+
+    def test_every_profile_waits_its_own_number_of_ticks
+      expected = { cautious: 1..2, aggressor: 2..3, explorer: 2..4, gatherer: 3..5 }
+      threat = Snake.new(x: 1570, y: 1232, angle: Math::PI / 2)
+      grid = Neighborhood.new([], [threat])
+      (1..20).each do |id|
+        bot = spawn(id)
+        assert_includes expected.fetch(bot.profile), bot.reaction_ticks
+        bot.reaction_ticks.times do |tick|
+          bot.decide(grid, [], tick)
+          refute_equal :escape, bot.mode
+        end
+        bot.decide(grid, [], bot.reaction_ticks)
+        assert_equal :escape, bot.mode
+      end
+    end
+
+    def test_visible_body_is_detected_before_the_close_avoidance_corridor
+      obstacle = Snake.new(x: 1630, y: 1260, angle: Math::PI / 2)
+      grid = Neighborhood.new([], [obstacle])
+      bot = spawn(1)
+      bot.reaction_ticks.times do |tick|
+        bot.decide(grid, [], tick)
+        refute_equal :escape, bot.mode
+      end
+      bot.decide(grid, [], bot.reaction_ticks)
+      assert_equal :escape, bot.mode
+    end
+
+    def test_boosting_bot_steers_around_a_body_visible_on_its_course
+      bot = spawn(1)
+      bot.define_singleton_method(:choose_target) do |*|
+        @target = [2200, 1200]
+        @strategy = :intercept
+        @attack_boost = true
+      end
+      obstacle = Snake.new(x: 1620, y: 1280, angle: Math::PI / 2)
+      grid = Neighborhood.new([], [obstacle])
+      escaped = false
+      24.times do |tick|
+        bot.decide(grid, [], tick)
+        escaped ||= bot.mode == :escape
+        previous = [bot.snake, obstacle].to_h { |snake| [snake, snake.body.map(&:to_a)] }
+        bot.snake.step!(boost: bot.boost)
+        refute Collisions.new(previous).resolve.key?(bot.snake)
+      end
+      assert escaped
+    end
+
+    def test_threat_memory_survives_brief_occlusion_and_is_specific_to_each_snake
+      bot = spawn(1)
+      first, second = Array.new(2) { Snake.new(x: 1570, y: 1232, angle: Math::PI / 2) }
+      visible, different, empty = [[first], [second], []].map { |snakes| Neighborhood.new([], snakes) }
+      deadline = bot.reaction_ticks
+      bot.decide(visible, [], 0)
+      bot.decide(empty, [], 1)
+      (2...deadline).each { |tick| bot.decide(visible, [], tick) }
+      bot.decide(different, [], deadline)
+      refute_equal :escape, bot.mode
+      bot.decide(visible, [], deadline + 1)
+      assert_equal :escape, bot.mode
+      4.times { |offset| bot.decide(empty, [], deadline + 2 + offset) }
+      bot.decide(visible, [], deadline + 6)
+      refute_equal :escape, bot.mode
     end
 
     def test_explorers_change_course_even_near_food

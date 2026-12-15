@@ -16,9 +16,13 @@ module GameV2
     }.freeze
     SEPARATION_RANGE = 150.0
     SHARED_TARGET_COST = 125
+    REACTION_TICKS = {
+      cautious: 1..2, aggressor: 2..3, explorer: 2..4, gatherer: 3..5
+    }.freeze
+    THREAT_GRACE_TICKS = 2
 
     attr_reader :id, :generation, :snake, :boost, :mode, :respawn_at, :name, :color,
-      :profile, :preferred_angle, :target_key, :strategy_interval
+      :profile, :preferred_angle, :target_key, :strategy_interval, :reaction_ticks
 
     def initialize(id, random)
       @id = id
@@ -38,6 +42,9 @@ module GameV2
       @wander_ticks = 64 + id * 3
       @separation_range = profile == :cautious ? 245 + id % 4 * 12 : SEPARATION_RANGE
       @avoidance *= 1.15 if profile == :cautious
+      # Распределяем соседние ID по диапазону без расходования генератора арены.
+      range = REACTION_TICKS.fetch(profile)
+      @reaction_ticks = range.begin + (random.seed + id) % range.size
       @respawn_at = 0
     end
 
@@ -51,6 +58,7 @@ module GameV2
       @route = 0
       @hunt_until = @rest_until = 0
       @attack_boost = false
+      @threats = {}
       @separation = 0.0
       @boost = false
       @mode = :cruise
@@ -75,7 +83,7 @@ module GameV2
         choose_target(grid, food, claims, tick)
       end
       separation = separate(grid)
-      escape = avoid(grid)
+      escape = avoid(grid, tick)
       if escape
         @mode = :escape
         snake.target_angle = escape
@@ -250,7 +258,8 @@ module GameV2
       @separation += (desired - @separation) * 0.18
     end
 
-    def avoid(grid)
+    def avoid(grid, tick)
+      @threats.delete_if { |_, observation| tick - observation[1] > THREAT_GRACE_TICKS + 1 } unless @threats.empty?
       head = snake.head
       fx, fy = Math.cos(snake.angle), Math.sin(snake.angle)
       limit = (snake.boosting ? 110 : 75) * @avoidance
@@ -260,23 +269,40 @@ module GameV2
         return Math.atan2(Config::MAP_HEIGHT / 2 - head.y, Config::MAP_WIDTH / 2 - head.x)
       end
 
-      # Проекции на курс и поперёк курса задают коридор опасности.
-      # Встречным головам оставляем больше места для манёвра.
-      closest = 145 * @avoidance
+      # Встречная голова сближается быстрее бокового препятствия.
+      # Для тела вдоль текущего курса заранее начинаем отсчёт реакции.
+      horizon = 215 * @avoidance
+      body_limit = profile == :explorer ? 76 : 85
+      forward_limit = (snake.boosting ? 170 : 145) * @avoidance
+      forward_width = 2 * Config::BODY_RADIUS + 5
+      closest = horizon
       escape = nil
-      grid.each_point(head, 155 * @avoidance) do |other, point|
+      grid.each_point(head, (horizon**2 + (65 * @avoidance)**2)**0.5) do |other, point|
         next if other == snake
 
         dx, dy = point.x - head.x, point.y - head.y
         ahead = dx * fx + dy * fy
-        next unless ahead.between?(0, closest)
+        next unless ahead.between?(0, horizon)
 
         side = dy * fx - dx * fy
-        opposing = point.equal?(other.head) && Math.cos(other.angle - snake.angle) < -0.25
-        next if ahead > (opposing ? 140 : 85) * @avoidance || side.abs > (opposing ? 65 : 43) * @avoidance
+        is_head = point.equal?(other.head)
+        relative_angle = other.angle - snake.angle if is_head
+        opposing = is_head && Math.cos(relative_angle) < -0.25
+        on_course = !is_head && ahead <= forward_limit && side.abs <= forward_width
+        nearby = ahead <= (opposing ? horizon : body_limit * @avoidance) &&
+          side.abs <= (opposing ? 65 : 43) * @avoidance
+        next unless on_course || nearby
+
+        # Голова и все сегменты одной змеи составляют одну угрозу. Краткое
+        # исчезновение из коридора не запускает ожидание заново.
+        observation = (@threats[other] ||= [tick + reaction_ticks, tick])
+        observation[1] = tick
+        next if tick < observation[0] || ahead > closest
 
         closest = ahead
-        escape = snake.angle + (side < 0 ? 1.4 : -1.4)
+        # При выборе стороны учитываем, куда движется встречная голова.
+        predicted_side = is_head ? side + Math.sin(relative_angle) * 26 : side
+        escape = snake.angle + (predicted_side < 0 ? 1.4 : -1.4)
         @boost = side.abs > 30 && ahead < 50 && snake.mass > Config::MIN_MASS + 1
       end
       escape

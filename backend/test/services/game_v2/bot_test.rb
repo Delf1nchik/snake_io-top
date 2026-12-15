@@ -42,7 +42,11 @@ module GameV2
       assert_operator Math.cos(@bot.snake.target_angle), :<, 0
       @bot.spawn(Snake.new(x: 500, y: 500))
       obstacle = Snake.new(x: 540, y: 535, angle: -Math::PI / 2)
-      @bot.decide(Neighborhood.new([], [obstacle]), [], 0)
+      grid = Neighborhood.new([], [obstacle])
+      @bot.decide(grid, [], 0)
+      refute_equal :escape, @bot.mode
+      refute @bot.boost
+      (1..@bot.reaction_ticks).each { |tick| @bot.decide(grid, [], tick) }
       assert_equal :escape, @bot.mode
       assert @bot.boost
       assert_operator Math.sin(@bot.snake.target_angle), :<, 0
@@ -50,7 +54,9 @@ module GameV2
 
     def test_oncoming_head_is_detected_before_body_range
       opponent = Snake.new(x: 620, y: 500, angle: Math::PI)
-      @bot.decide(Neighborhood.new([], [opponent]), [], 0)
+      grid = Neighborhood.new([], [opponent])
+      @bot.decide(grid, [], 0)
+      (1..@bot.reaction_ticks).each { |tick| @bot.decide(grid, [], tick) }
       assert_equal :escape, @bot.mode
     end
 
