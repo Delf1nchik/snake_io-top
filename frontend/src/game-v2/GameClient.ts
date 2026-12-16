@@ -1,18 +1,23 @@
 import { PlayerPrediction, RenderClock, SnapshotBuffer } from './motion.ts'
+import type { MatchSummary } from '../types'
 import type { Snapshot } from './motion.ts'
-import { HttpTransport, InputController } from './network.ts'
+import { GameTransport, InputController } from './network.ts'
 import { CanvasRenderer } from './CanvasRenderer.ts'
 
 export class GameClient {
   private lifetime = new AbortController()
-  private network: HttpTransport
+  private network: GameTransport
   private input: InputController
   private renderer: CanvasRenderer
   private buffer = new SnapshotBuffer()
   private player = new PlayerPrediction()
   private clock = new RenderClock()
   private frame = 0
-  private timers = new Set<number>()
+  private controls = new AbortController()
+  private timer?: number
+  private acknowledged = new Map<number, number>()
+  private summary?: MatchSummary
+  private saved: (summary: MatchSummary | null) => void
   private status: HTMLElement
   private debug: HTMLElement | null
   private received = 0
@@ -28,13 +33,14 @@ export class GameClient {
   private sentAt = 0
   private hud: HTMLElement
   private finished: (snapshot: Snapshot) => void
-  private inputEnded = false
+  private ended = false
   private nextRanking = 0
   private rank: (state: Snapshot) => void
   private left = false
 
   constructor(canvas: HTMLCanvasElement, token: string, status: HTMLElement, debug: HTMLElement | null,
-    hud: HTMLElement, rank: (state: Snapshot) => void, finished: (snapshot: Snapshot) => void) {
+    hud: HTMLElement, rank: (state: Snapshot) => void, finished: (snapshot: Snapshot) => void,
+    saved: (summary: MatchSummary | null) => void) {
     this.rank = rank
     this.status = status
     this.debug = debug
@@ -43,94 +49,101 @@ export class GameClient {
     hud.textContent = ''
     if (debug) debug.textContent = ''
     this.finished = finished
-    this.network = new HttpTransport(token, this.lifetime.signal)
-    this.input = new InputController(canvas, this.lifetime.signal)
+    this.saved = saved
+    this.input = new InputController(canvas, this.controls.signal)
+    this.network = new GameTransport(token, this.lifetime.signal, {
+      snapshot: state => this.receive(state),
+      saved: summary => {
+        this.summary = summary
+        if (this.ended) this.complete()
+      },
+      offline: () => {
+        this.input.release()
+        this.sentAngle = undefined
+        this.acknowledged.clear()
+        if (!this.ended) status.textContent = 'Восстанавливаем соединение…'
+      },
+      failed: code => this.fail(code),
+    })
     this.renderer = new CanvasRenderer(canvas)
     window.addEventListener('pagehide', () => this.stop(), { signal: this.lifetime.signal })
   }
 
   start() {
-    this.loop(async () => {
-      if (!this.network.room) this.renderer.skin = await this.network.start()
-      const start = performance.now()
-      const state = await this.network.state(this.buffer.latest?.tick ?? 0)
-      const now = performance.now()
-      this.rtt = now - start
-      if (state && state.room_id === this.network.room && this.buffer.push(state, now)) {
-        this.received++
-        if (now >= this.nextRanking || state.death_reason) {
-          this.rank(state)
-          this.nextRanking = now + 300
-        }
-        this.sequence = Math.max(this.sequence, state.ack_sequence)
-        const label = `Масса ${state.snake.mass.toFixed(1)}   ·   Счёт ${state.score}   ·   Ускорение ${state.snake.boosting ? 'вкл.' : 'выкл.'}`
-        if (this.hud.textContent !== label) this.hud.textContent = label
-      }
-      this.status.textContent = this.buffer.latest ? '' : 'Ожидание снимка…'
-    }, 35)
-    this.loop(async () => {
-      const state = this.buffer.latest
-      if (!state || this.inputEnded || state.death_reason) return
-      const boost = this.input.boost
-      const angle = this.input.angle ?? this.sentAngle ?? state.snake.angle
-      const now = performance.now()
-      if (angle === this.sentAngle && boost === this.sentBoost && (!boost || now - this.sentAt < 100)) return
-      const sequence = ++this.sequence
-      this.player.sent(sequence)
-      try {
-        await this.network.input(angle, sequence, boost)
-      } catch (error) {
-        // Запрос управления может узнать о гибели раньше запроса снимка.
-        if (error !== 410) throw error
-        this.inputEnded = true
-        return
-      }
-      this.sentAngle = angle
-      this.sentBoost = boost
-      this.sentAt = now
-    }, 40)
-    this.frame = requestAnimationFrame(this.draw)
+    // Отложенный старт позволяет отменить пробное монтирование React StrictMode.
+    this.timer = window.setTimeout(() => this.open(250), 0)
   }
 
-  private loop(task: () => Promise<void>, interval: number) {
-    let backoff = 0
-    const run = async () => {
-      const started = performance.now()
-      try {
-        await task()
-        backoff = 0
-      } catch (error) {
-        if (this.lifetime.signal.aborted) return
-        if (error === 401 || error === 404 || error === 410) {
-          this.status.textContent = error === 401 ? 'Войдите снова' : 'Комната закрыта. Вернитесь в меню.'
-          this.stop()
-          return
-        }
-        backoff = Math.min(1500, backoff * 2 || 100)
-        if (error !== 409) this.status.textContent = 'Восстанавливаем соединение…'
-      }
+  private async open(delay: number) {
+    try {
+      this.renderer.skin = await this.network.start()
+      if (!this.lifetime.signal.aborted) this.frame = requestAnimationFrame(this.draw)
+    } catch (error) {
       if (this.lifetime.signal.aborted) return
-      schedule(backoff || Math.max(0, interval - (performance.now() - started)))
+      if (error === 401 || error === 404 || error === 410) return this.fail(error)
+      this.status.textContent = 'Восстанавливаем соединение…'
+      this.timer = window.setTimeout(() => this.open(Math.min(delay * 2, 5000)), delay)
     }
-    const schedule = (delay: number) => {
-      const timer = window.setTimeout(() => {
-        this.timers.delete(timer)
-        void run()
-      }, delay)
-      this.timers.add(timer)
+  }
+
+  private fail(code: number) {
+    if (this.ended) return this.complete()
+    this.status.textContent = code === 401 ? 'Войдите снова' : 'Комната закрыта. Вернитесь в меню.'
+    this.stop()
+  }
+
+  private receive(state: Snapshot) {
+    const now = performance.now()
+    if (this.ended || !this.buffer.push(state, now)) return
+    this.status.textContent = ''
+    this.received++
+    if (now >= this.nextRanking || state.death_reason) {
+      this.rank(state)
+      this.nextRanking = now + 300
     }
-    schedule(0)
+    const sent = this.acknowledged.get(state.ack_sequence)
+    if (sent !== undefined) this.rtt = now - sent
+    for (const id of this.acknowledged.keys()) if (id <= state.ack_sequence) this.acknowledged.delete(id)
+    this.sequence = Math.max(this.sequence, state.ack_sequence)
+    const label = `Масса ${state.snake.mass.toFixed(1)}   ·   Счёт ${state.score}   ·   Ускорение ${state.snake.boosting ? 'вкл.' : 'выкл.'}`
+    if (this.hud.textContent !== label) this.hud.textContent = label
+  }
+
+  private control(state: Snapshot, now: number) {
+    if (!this.network.ready || state.death_reason || now - this.sentAt < 40) return
+    const boost = this.input.boost
+    const angle = this.input.angle ?? this.sentAngle ?? state.snake.angle
+    if (angle === this.sentAngle && boost === this.sentBoost && (!boost || now - this.sentAt < 100)) return
+    if (!this.network.input(angle, this.sequence + 1, boost)) return
+    this.player.sent(++this.sequence)
+    this.acknowledged.set(this.sequence, performance.now())
+    this.acknowledged.delete(this.sequence - 32)
+    this.sentAngle = angle
+    this.sentBoost = boost
+    this.sentAt = now
+  }
+
+  private complete() {
+    this.saved(this.summary ?? null)
+    this.halt()
   }
 
   private draw = (now: number) => {
     const latest = this.buffer.latest
     if (latest) {
-      this.player.update(this.buffer, this.clock, now, this.input.angle, this.input.boost)
+      const live = this.network.ready && now - this.buffer.received < 350
+      if (live) this.control(latest, now)
+      else this.input.release()
+      this.player.update(this.buffer, this.clock, now, this.input.angle, live && this.input.boost)
       this.renderer.draw(this.player, latest, this.buffer.frames, this.clock.time)
       if (this.debug) this.report(now, latest.tick, this.debug)
       if (latest.death_reason) {
-        this.halt()
+        this.ended = true
+        this.controls.abort()
         this.finished(latest)
+        // Итог может прийти до последнего кадра или после записи в PostgreSQL.
+        if (this.summary) this.complete()
+        else this.timer = window.setTimeout(() => this.complete(), 30_000)
         return
       }
     }
@@ -154,7 +167,7 @@ export class GameClient {
     panel.textContent = [
       Math.round(frames.length / seconds) + ' FPS   p95/p99 ' + percentile(.95) + '/' + percentile(.99) + ' мс',
       'Тики ' + ((tick - this.lastTick) / seconds).toFixed(1) + ' Гц   Снимки ' + (this.received / seconds).toFixed(1) + '/с',
-      'RTT ' + Math.round(this.rtt) + ' мс   Буфер ' + this.buffer.frames.length + '   Исчерпан ' + this.clock.exhaustions,
+      'До ACK ' + Math.round(this.rtt) + ' мс   Буфер ' + this.buffer.frames.length + '   Исчерпан ' + this.clock.exhaustions,
       'Макс. коррекция за кадр ' + this.peakCorrection.toFixed(2),
     ].join('\n')
     this.peakCorrection = this.received = frames.length = 0
@@ -173,7 +186,7 @@ export class GameClient {
     if (this.lifetime.signal.aborted) return
     this.lifetime.abort()
     cancelAnimationFrame(this.frame)
-    this.timers.forEach(timer => clearTimeout(timer))
-    this.timers.clear()
+    this.controls.abort()
+    window.clearTimeout(this.timer)
   }
 }

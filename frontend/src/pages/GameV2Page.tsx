@@ -2,10 +2,9 @@ import { ArenaBoard, GameHud, MatchEnd } from '../components/GameHud'
 import { arenaRanking } from '../game-v2/ranking'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { GameClient } from '../game-v2/GameClient'
 import type { Snapshot } from '../game-v2/motion'
-import { waitForMatchResult } from '../game-v2/network'
 import { useAuthStore } from '../store/authStore'
 import type { MatchSummary } from '../types'
 
@@ -22,23 +21,15 @@ export function GameV2Page() {
   const [match, setMatch] = useState(0)
   const [result, setResult] = useState<Snapshot>()
   const queryClient = useQueryClient()
-  const saved = useQuery<MatchSummary | null>({ queryKey: ['game-v2-result', token, result?.room_id], enabled: false })
+  const [saved, setSaved] = useState<MatchSummary | null>()
 
   useEffect(() => {
     if (!token) return
 
     const client = new GameClient(canvas.current!, token, status.current!, panel.current, hud.current!,
-      state => setRows(arenaRanking(state, nickname)), snapshot => {
-        setResult(snapshot)
-        // Дожидаемся записи и обновляем профиль даже при быстром выходе в меню.
-        const key = ['game-v2-result', token, snapshot.room_id]
-        void waitForMatchResult(snapshot.room_id, token).then(
-          savedMatch => {
-            queryClient.setQueryData(key, savedMatch)
-            void queryClient.invalidateQueries({ queryKey: ['profile', token] })
-          },
-          () => queryClient.setQueryData(key, null),
-        )
+      state => setRows(arenaRanking(state, nickname)), setResult, summary => {
+        setSaved(summary)
+        void queryClient.invalidateQueries({ queryKey: ['profile', token] })
       })
     client.start()
     return () => client.stop()
@@ -51,7 +42,7 @@ export function GameV2Page() {
     <GameHud elementRef={hud} />
     {!result && rows.length > 0 && <ArenaBoard rows={rows} />}
     {debug && <pre ref={panel} className="pointer-events-none absolute bottom-5 left-5 rounded-lg bg-slate-950/80 p-3 text-xs leading-5 text-emerald-200" />}
-    {result && <MatchEnd result={result} saved={saved.data}
-      onReplay={() => { setRows([]); setResult(undefined); setMatch(value => value + 1) }} />}
+    {result && <MatchEnd result={result} saved={saved}
+      onReplay={() => { setRows([]); setSaved(undefined); setResult(undefined); setMatch(value => value + 1) }} />}
   </section>
 }

@@ -5,8 +5,6 @@ module Api
       before_action :validate_room_id, except: :start
       rescue_from Redis::BaseError, with: :unavailable
 
-      ROOM_ID = /\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/
-
       def start
         result, id = store.start(current_user.id)
         return unavailable if result == "unavailable"
@@ -62,7 +60,7 @@ module Api
       end
 
       def validate_room_id
-        head :not_found unless ROOM_ID.match?(params[:room_id])
+        head :not_found unless GameV2::RedisStore::ROOM_ID.match?(params[:room_id])
       end
 
       def counter(value)

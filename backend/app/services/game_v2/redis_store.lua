@@ -31,7 +31,8 @@ if operation == 'release' or operation == 'rooms' or operation == 'publish' then
     return result
   end
 
-  for i = 6, #ARGV, 5 do
+  local stream_prefix = ARGV[6] .. ':' .. prefix .. 'stream:'
+  for i = 7, #ARGV, 5 do
     local id = ARGV[i]
     local room = prefix .. 'room:' .. id
     if redis.call('HGET', room, 'generation') == generation
@@ -50,6 +51,8 @@ if operation == 'release' or operation == 'rooms' or operation == 'publish' then
         end
         if redis.call('GET', user_key) == id then redis.call('DEL', user_key) end
       end
+      -- Публикуем тот же бинарный снимок без второго запроса от Runner.
+      redis.call('PUBLISH', stream_prefix .. id, ARGV[i + 1] .. ':' .. ARGV[i + 2])
     end
   end
   return true

@@ -12,6 +12,7 @@ module GameV2
     class LeaseLost < StandardError; end
 
     MAX_SEQUENCE = (2**53) - 1
+    ROOM_ID = /\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/
     SCRIPT = File.read(File.join(__dir__, "redis_store.lua")).freeze
     SCRIPT_SHA = Digest::SHA1.hexdigest(SCRIPT)
     COMPRESS_FROM = 4096
@@ -38,6 +39,10 @@ module GameV2
 
     def start(user_id)
       execute("start", user_id, SecureRandom.uuid)
+    end
+
+    def stream(id)
+      "#{@prefix}stream:#{id}"
     end
 
     def input(user_id, room_id, angle, sequence, boost: false)
@@ -75,11 +80,11 @@ module GameV2
     def publish(token, snapshots)
       fields = snapshots.flat_map do |id, tick, snapshot, finished, match_result|
         # На Windows с Redis в WSL крупная запись добавляла 30–45 мс.
-        # Сжимаем готовый JSON один раз до публикации, HTTP по-прежнему отдаёт JSON.
+        # Один сжатый JSON используется для восстановления и для Pub/Sub.
         payload = snapshot.bytesize >= COMPRESS_FROM ? COMPRESSED + Zlib::Deflate.deflate(snapshot, COMPRESSION_LEVEL) : snapshot
         [id, tick, payload, finished ? 1 : 0, match_result ? JSON.generate(match_result) : ""]
       end
-      result = execute("publish", token, *fields)
+      result = execute("publish", token, cable_prefix, *fields)
       raise LeaseLost if result.nil?
     end
 
@@ -96,10 +101,18 @@ module GameV2
     end
 
     def acknowledge_result(id)
+      # Уведомляем только после успешной транзакции. При повторе клиент
+      # получит тот же итог, а уникальный game_uid защищает награды.
+      @redis.publish("#{cable_prefix}:#{stream(id)}", "saved")
       @redis.hdel(results_key, id)
     end
 
     private
+
+    # Runner запускается без Rails. Префикс должен совпадать с cable.yml.
+    def cable_prefix
+      @cable_prefix ||= ENV.fetch("CABLE_CHANNEL_PREFIX") { "backend_#{ENV.fetch("RAILS_ENV", "development")}" }
+    end
 
     def results_key
       "#{@prefix}results"
